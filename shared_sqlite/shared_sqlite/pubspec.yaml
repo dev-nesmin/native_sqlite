@@ -1,0 +1,51 @@
+name: shared_sqlite
+description: "One local SQLite database for Flutter and native code. Write from Kotlin or Swift in the background and Flutter sees it, with typed code generation."
+version: 0.0.1
+homepage: https://nesmin.dev
+repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite
+issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
+topics:
+  - sqlite
+  - database
+  - storage
+  - orm
+screenshots:
+  - description: The shared_sqlite logo.
+    path: doc/logo.png
+resolution: workspace
+
+environment:
+  sdk: ^3.14.4
+  flutter: '>=3.50.4'
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        default_package: shared_sqlite_android
+      ios:
+        default_package: shared_sqlite_ios
+      web:
+        default_package: shared_sqlite_web
+      linux:
+        dartPluginClass: SharedSqliteDesktop
+        fileName: src/desktop/shared_sqlite_desktop.dart
+      windows:
+        dartPluginClass: SharedSqliteDesktop
+        fileName: src/desktop/shared_sqlite_desktop.dart
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_sqlite_platform_interface: ^0.0.1
+  shared_sqlite_annotations: ^0.0.1
+  shared_sqlite_android: ^0.0.1
+  shared_sqlite_ios: ^0.0.1
+  shared_sqlite_web: ^0.0.1
+  sqlite3: ^2.9.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  plugin_platform_interface: ^2.1.8

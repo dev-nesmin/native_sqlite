@@ -1,0 +1,35 @@
+builders:
+  table:
+    import: "package:shared_sqlite_generator/builder.dart"
+    builder_factories: ["tableBuilder"]
+    build_extensions: {".dart": [".table.dart"]}
+    auto_apply: dependents
+    build_to: source
+    applies_builders: ["source_gen|combining_builder"]
+
+  migration:
+    import: "package:shared_sqlite_generator/builder.dart"
+    builder_factories: ["migrationBuilder"]
+    build_extensions: {"$lib$": ["generated/shared_sqlite_schema.json"]}
+    auto_apply: dependents
+    build_to: source
+    runs_before:
+      - "shared_sqlite_generator:schema_registry"
+      - "shared_sqlite_generator:native_code"
+      - "shared_sqlite_generator:table"
+
+  schema_registry:
+    import: "package:shared_sqlite_generator/builder.dart"
+    builder_factories: ["schemaRegistryBuilder"]
+    build_extensions: {"$lib$": ["generated/database_manager.dart"]}
+    auto_apply: dependents
+    build_to: source
+    runs_before: ["shared_sqlite_generator:table"]
+
+  native_code:
+    import: "package:shared_sqlite_generator/builder.dart"
+    builder_factories: ["nativeCodeBuilder"]
+    build_extensions: {"$lib$": ["generated/.shared_sqlite_stamp"]}
+    auto_apply: dependents
+    build_to: source
+    runs_before: ["shared_sqlite_generator:table"]

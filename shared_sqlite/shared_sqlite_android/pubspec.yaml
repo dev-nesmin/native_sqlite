@@ -1,0 +1,36 @@
+name: shared_sqlite_android
+description: "Android implementation of shared_sqlite using system SQLite, with shared Kotlin and Flutter access, migrations, transactions, and batch operations."
+version: 0.0.1
+homepage: https://nesmin.dev
+repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite_android
+issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
+topics:
+  - sqlite
+  - database
+  - android
+resolution: workspace
+
+environment:
+  sdk: ^3.14.4
+  flutter: '>=3.50.4'
+
+flutter:
+  plugin:
+    implements: shared_sqlite
+    platforms:
+      android:
+        package: dev.nesmin.shared_sqlite
+        pluginClass: SharedSqlitePlugin
+        dartPluginClass: SharedSqliteAndroid
+
+dependencies:
+  flutter:
+    sdk: flutter
+  jni: ^1.3.0
+  shared_sqlite_platform_interface: ^0.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  jnigen: ^1.1.1

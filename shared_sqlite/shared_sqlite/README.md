@@ -1,0 +1,652 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dev-nesmin/shared_sqlite/main/shared_sqlite/shared_sqlite/doc/logo.png" alt="shared_sqlite logo" width="120">
+</p>
+
+# shared_sqlite
+
+**One local database for Flutter and native code.** Save data from Kotlin or
+Swift while your app is in the background, and Flutter sees it with no message
+passing. Read and write from either side.
+
+- **Native code works without Flutter.** A WorkManager worker, a widget or a
+  `BGTaskScheduler` task uses the same database file as your Dart code, with
+  the same schema and migrations.
+- **Flutter stays up to date.** `watch()` queries refresh as soon as your
+  Kotlin or Swift code commits a change in the running app.
+- **Type-safe code generation** for repositories, query builders, and optional
+  Kotlin and Swift helpers.
+- **Versioned migrations** that run in one transaction and roll back on
+  failure.
+- **Transactions and batches.**
+- **No platform channels.** Dart calls Swift through FFIgen bindings and Kotlin
+  through JNIgen bindings.
+- **A database inspector** built into Flutter DevTools.
+
+## Platform support
+
+| | Android | iOS | Web | Windows / Linux |
+|---|---|---|---|---|
+| Minimum version | API 26 | 13.0 | WebAssembly browser | – |
+| SQLite engine | System | System | `sqlite3.wasm` | `package:sqlite3` |
+| CRUD, transactions, migrations | ✅ | ✅ | ✅ | ✅ |
+| WAL | ✅ | ✅ | Memory journal | ✅ |
+| Generated native helpers | Kotlin | Swift | – | – |
+
+Requires Flutter 3.50.4 / Dart 3.14.4 or newer. Android builds need Java 17.
+macOS is not supported. Linux users need the system SQLite library that provides
+`libsqlite3.so`, such as `libsqlite3-dev` on Debian and Ubuntu.
+
+## Installation
+
+```yaml
+dependencies:
+  shared_sqlite: ^0.0.1
+
+dev_dependencies:
+  shared_sqlite_generator: ^0.0.1
+  build_runner: ^2.17.2
+```
+
+On Android, raise the minimum version in `android/app/build.gradle.kts`:
+
+```kotlin
+defaultConfig {
+    minSdk = 26
+}
+```
+
+The generator is optional; leave out the dev dependencies if you only write
+SQL. Web apps need one more step, see [Web](#web).
+
+## Quick start with generated code
+
+Define a model in `lib/user.dart`:
+
+```dart
+import 'package:shared_sqlite/shared_sqlite.dart';
+
+part 'user.table.dart';
+
+@DbTable(name: 'users')
+class User {
+  const User({this.id, required this.name, required this.email});
+
+  @PrimaryKey(autoIncrement: true)
+  final int? id;
+
+  final String name;
+
+  @DbColumn(unique: true)
+  final String email;
+}
+```
+
+Set the database name in `shared_sqlite_config.yaml`, next to `pubspec.yaml`:
+
+```yaml
+shared_sqlite:
+  database_name: 'my_app'
+  generate_native: false
+```
+
+Generate the code:
+
+```sh
+dart run build_runner build
+```
+
+Then open the database and use it:
+
+```dart
+import 'package:flutter/widgets.dart';
+
+import 'generated/database_manager.dart';
+import 'user.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Creates the tables on first launch and migrates on later ones.
+  await DatabaseManager.init();
+  final database = DatabaseManager.currentDatabase;
+
+  final users = UserRepository(database);
+  final id = await users.insert(
+    const User(name: 'Alice', email: 'alice@example.com'),
+  );
+  final alice = await users.findById(id);
+
+  final matches = await UserQueryBuilder(database)
+      .nameContains('ali')
+      .sortByNameAsc()
+      .limit(20)
+      .findAll();
+}
+```
+
+See [`shared_sqlite_annotations`](https://pub.dev/packages/shared_sqlite_annotations)
+for every annotation, and
+[`shared_sqlite_generator`](https://pub.dev/packages/shared_sqlite_generator)
+for generator options and command-line tools.
+
+## Using SQL directly
+
+```dart
+final db = await SharedSqlite.open(
+  DatabaseConfig(
+    name: 'my_app',
+    onCreate: ['CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)'],
+  ),
+);
+
+await db.insert('notes', {'body': 'Hello'});
+final notes = await db.query('SELECT * FROM notes');
+print(notes.toMapList());
+
+await db.close();
+```
+
+`SharedSqlite.open` returns a handle, and every operation is a method on that
+handle. Close each handle you open.
+
+### `DatabaseConfig`
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `name` | `String` | required | Database identifier/file stem: ASCII letters, digits, `_`, and `-` only |
+| `version` | `int` | `1` | Schema version — increment when schema changes |
+| `onCreate` | `List<String>?` | `null` | SQL statements to execute when the database is created |
+| `migrations` | `Map<int, List<String>>?` | `null` | Versioned steps: `migrations[v]` upgrades version `v - 1` to `v` |
+| `onUpgrade` | `List<String>?` | `null` | Statements run on every upgrade, after the applicable `migrations` |
+| `onConfigure` | `List<String>?` | `null` | Single-statement PRAGMAs applied after opening/migration |
+| `enableWAL` | `bool` | `true` | Request WAL on Android/iOS; web uses MEMORY journal mode |
+| `enableForeignKeys` | `bool` | `true` | Enable `PRAGMA foreign_keys = ON` |
+| `busyTimeout` | `int` | `5000` | Milliseconds SQLite waits for a busy database |
+| `readOnly` | `bool` | `false` | Open an existing, version-matched database without write permission |
+| `directory` | `String?` | `null` | Absolute native directory override; unsupported on web |
+| `iosAppGroup` | `String?` | `null` | iOS App Group identifier for a shared container |
+
+```dart
+final db = await SharedSqlite.open(DatabaseConfig(
+    name: 'my_app',
+    version: 2,
+    onCreate: [
+      '''
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        phone TEXT
+      )
+      ''',
+    ],
+    migrations: {
+      2: ['ALTER TABLE users ADD COLUMN phone TEXT'],
+    },
+  ),
+);
+```
+
+When an existing database at version `old` is opened, every implementation
+applies the same rules: steps `old + 1 .. version` run in order, then
+`onUpgrade`, in one transaction with foreign keys disabled; the migration
+fails (and is rolled back) if it leaves foreign key violations. Opening a
+database whose version is newer than `version` throws.
+
+`directory` and `iosAppGroup` are mutually exclusive. An App Group must be
+enabled in the iOS application's entitlements; opening fails clearly when its
+container is unavailable. Pass the same location to `getDatabasePath` or
+`deleteDatabase` when addressing a custom-location database.
+
+### CRUD
+
+```dart
+// Execute one DML / DDL statement — returns SQLite's affected-row count.
+final affected = await db.execute(
+  'UPDATE users SET name = ? WHERE id = ?',
+  ['Jane', 1],
+);
+
+// SELECT — returns QueryResult
+final result = await db.query(
+  'SELECT * FROM users WHERE email = ?',
+  ['alice@example.com'],
+);
+for (final row in result.toMapList()) {
+  print(row['name']);
+}
+
+// INSERT — returns new row ID
+final id = await db.insert('users', {
+  'name': 'Alice',
+  'email': 'alice@example.com',
+});
+
+// Raw INSERT — also returns the SQLite row ID
+final rawId = await db.executeInsert(
+  'INSERT INTO users (name, email) VALUES (?, ?)',
+  ['Bob', 'bob@example.com'],
+);
+
+// UPDATE — returns rows affected
+final count = await db.update(
+  'users',
+  {'name': 'Alice Updated'},
+  where: 'id = ?',
+  whereArgs: [id],
+);
+
+// DELETE — returns rows deleted
+final deleted = await db.delete(
+  'users',
+  where: 'id = ?',
+  whereArgs: [id],
+);
+```
+
+`query` returns a `QueryResult` with `columns`, `rows` and `toMapList()`.
+
+### Transactions
+
+```dart
+final orderCount = await db.transaction((txn) async {
+  await txn.execute(
+    'INSERT INTO orders (user_id, total) VALUES (?, ?)',
+    [1, 50.00],
+  );
+  await txn.update(
+    'users',
+    {'order_count': 1},
+    where: 'id = ?',
+    whereArgs: [1],
+  );
+  final result = await txn.query('SELECT COUNT(*) FROM orders');
+  return result.rows.single.single as int;
+});
+```
+
+The callback commits when it returns and rolls back if it throws. Other calls
+on the same database wait until it finishes. Nested transactions are rejected.
+
+That holds between Dart, Kotlin and Swift too. A Kotlin or Swift call waits up
+to `busyTimeout` for another transaction and then fails as busy, so keep
+transactions short.
+
+### Batch
+
+```dart
+final batch = db.batch();
+for (var i = 0; i < 10000; i++) {
+  batch.execute('INSERT INTO events (value) VALUES (?)', [i]);
+}
+final results = await batch.commit();
+```
+
+The batch is one native call and one transaction. Each result matches
+its operation (`int` for writes, `QueryResult` for queries).
+
+### Reactive queries
+
+```dart
+final subscription = db
+    .watch(
+      'SELECT id, name FROM users ORDER BY name',
+      const ['users'],
+    )
+    .listen((result) => print(result.toMapList()));
+
+await subscription.cancel();
+```
+
+Writes made through the Dart API, the generated Kotlin and Swift helpers or
+`SharedSqliteManager` refresh matching watches immediately, once their
+transaction commits. That includes writes from another isolate.
+
+Watches also poll every 500 ms and emit only distinct results. Polling finds
+the other changes: writes by another process, such as an iOS widget extension,
+by another SQLite connection, and by triggers or cascading foreign keys. Set
+`pollInterval` to change how often it runs.
+
+### Error handling
+
+SQLite failures throw `SharedSqliteException` on every platform. It has the
+`resultCode`, the `extendedResultCode`, the statement in `sql`, and helpers
+such as `isUniqueViolation`, `isNotNullViolation` and `isForeignKeyViolation`.
+Bound values are never included.
+
+```dart
+try {
+  await db.insert('users', {'email': 'already-used@example.com'});
+} on SharedSqliteException catch (error) {
+  if (error.isUniqueViolation) {
+    // Tell the user the email is taken.
+  } else {
+    rethrow;
+  }
+}
+```
+
+Mistakes in calling code throw Dart errors instead: `ArgumentError` or
+`RangeError` for invalid names, versions or locations, and `StateError` for
+closed handles, nested transactions or conflicting configurations.
+
+### Utilities
+
+```dart
+// Absolute path and configured schema version are available on the handle.
+final path = db.path;
+final version = db.version;
+
+// The path is deterministic even before the database is opened.
+final futurePath = await SharedSqlite.getDatabasePath('my_app');
+final exists = await SharedSqlite.databaseExists('my_app');
+final openInThisIsolate = SharedSqlite.isOpen('my_app');
+
+// Native custom directory, or use iosAppGroup on iOS.
+final sharedPath = await SharedSqlite.getDatabasePath(
+  'my_app',
+  directory: '/absolute/shared/directory',
+);
+
+// Delete the database file (closes it first if open)
+await SharedSqlite.deleteDatabase('my_app');
+
+// Copy a complete SQLite file from Flutter assets when it is first needed.
+final bundled = await SharedSqlite.openFromAsset(
+  DatabaseConfig(name: 'catalog', readOnly: true, enableWAL: false),
+  'assets/catalog.db',
+);
+
+// Release every handle owned by this isolate.
+await SharedSqlite.closeAll();
+```
+
+## Migrations
+
+With generated code, each schema change adds a numbered snapshot under
+`lib/generated/schemas/`. **Commit these files and never edit or delete old
+ones:** they are your migration history. Dart, Kotlin and Swift all run the
+same steps, so it doesn't matter which opens the database first after an
+update.
+
+- A new nullable column, or one with a default, is added in place. A new
+  `NOT NULL` column without a default fails the build, because existing rows
+  would have no value for it.
+- Other column changes rebuild the table and copy the shared columns.
+- A renamed column counts as removed and added, so **its data is lost** unless
+  you copy it yourself. The build prints a warning.
+- Deleting a model keeps its table and data.
+
+Opening a database that is newer than the app throws.
+
+### `AutoMigration`
+
+`AutoMigration` builds the `DatabaseConfig` used by the generated
+`DatabaseManager`. You normally just call `DatabaseManager.init()`; use
+`createConfig` directly only when opening the database yourself.
+
+```dart
+import 'package:shared_sqlite/shared_sqlite.dart';
+import 'generated/database_manager.dart';
+
+final db = await SharedSqlite.open(AutoMigration.createConfig(
+    name: DatabaseManager.defaultDatabaseName,
+    schemaVersion: DatabaseManager.schemaVersion,
+    onCreateStatements: DatabaseManager.onCreateStatements,
+    migrations: DatabaseManager.migrations,
+    ensureSchemaStatements: DatabaseManager.ensureSchemaStatements,
+  ),
+);
+```
+
+**Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `name` | `String` | required | Database name |
+| `schemaVersion` | `int` | required | Current schema version |
+| `onCreateStatements` | `List<String>` | required | Statements for a fresh install |
+| `migrations` | `Map<int, List<String>>` | `{}` | Generated versioned steps |
+| `ensureSchemaStatements` | `List<String>` | `[]` | Idempotent `CREATE ... IF NOT EXISTS` run after every upgrade |
+| `enableWAL` | `bool` | `true` | WAL mode |
+| `enableForeignKeys` | `bool` | `true` | Foreign key enforcement |
+| `iosAppGroup` | `String?` | `null` | iOS App Group for a shared container; ignored elsewhere |
+
+For data migrations the generator can't express, add a step yourself by
+opening with a `DatabaseConfig` whose `migrations` include your SQL for that
+version.
+
+## Using the database from Kotlin and Swift
+
+Turn on native generation in `shared_sqlite_config.yaml`:
+
+```yaml
+shared_sqlite:
+  generate_native: true
+  database_name: 'my_app'
+  android:
+    enabled: true
+    output_path: 'android/app/src/main/kotlin/com/example/myapp/generated'
+    package: 'com.example.myapp.generated'
+    generate_helpers: true
+  ios:
+    enabled: true
+    output_path: 'ios/Runner/Generated'
+    generate_helpers: true
+```
+
+`build_runner` then writes a typed helper per model and a `DatabaseManager` for
+each platform. On iOS, add the output folder to the Runner target once as a
+synchronized folder (Xcode 16 or newer).
+
+```kotlin
+class SyncWorker(context: Context, parameters: WorkerParameters) :
+    CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        DatabaseManager.init(applicationContext)
+        val users = UserHelper(DatabaseManager.currentDatabase)
+        users.insert(User(name = "Ada", email = "ada@example.com"))
+        DatabaseManager.close()
+        Result.success()
+    }
+}
+```
+
+```swift
+DispatchQueue.global(qos: .utility).async {
+  do {
+    try DatabaseManager.shared.initialize()
+    let users = UserHelper(databaseName: try DatabaseManager.shared.currentDatabase)
+    _ = try users.insert(User(name: "Ada", email: "ada@example.com"))
+  } catch {
+    // Report the failure.
+  }
+}
+```
+
+- **Call the helpers from a background thread.** They are synchronous, and
+  debug builds reject calls from the main thread.
+- **Use matching settings.** Opening a name that is already open with a
+  different version, migrations, location, WAL or foreign-key setting throws.
+- **Report raw writes.** After writing directly to the database from
+  `getDatabase` (Kotlin) or `withConnection` (Swift), call
+  `SharedSqliteManager.Instance.notifyChanges("my_app", "users")` or
+  `SharedSqliteManager.shared.notifyChanges(name: "my_app", tables: ["users"])`
+  to refresh watches at once.
+- **iOS extensions and widgets** can share the database through an App Group.
+  Give both targets the entitlement and pass the same `iosAppGroup` to
+  `DatabaseManager.init` in Dart and `DatabaseManager.shared.initialize` in
+  Swift, or set `DatabaseConfig.iosAppGroup`.
+
+## Background isolates
+
+Capture the root token before spawning the isolate, then initialize Flutter's
+background messenger and plugin registrant inside it. The inspector remains a
+root-isolate service and is not registered a second time.
+
+```dart
+final token = ServicesBinding.rootIsolateToken!;
+await Isolate.run(() async {
+  BackgroundIsolateBinaryMessenger.ensureInitialized(token);
+  DartPluginRegistrant.ensureInitialized();
+  final db = await SharedSqlite.open(
+    DatabaseConfig(
+      name: 'background',
+      onCreate: ['CREATE TABLE events (id INTEGER PRIMARY KEY, message TEXT)'],
+    ),
+  );
+  await db.execute('INSERT INTO events (message) VALUES (?)', ['synced']);
+  await db.close();
+});
+```
+
+Import `dart:isolate`, `dart:ui` (for `DartPluginRegistrant`), and
+`package:flutter/services.dart`. If initialization is omitted,
+`SharedSqlite.open` reports these exact setup calls.
+
+## Web
+
+Download the `sqlite3.wasm` that matches the `sqlite3` version in your
+`pubspec.lock` from the
+[sqlite3.dart releases](https://github.com/simolus3/sqlite3.dart/releases) and
+put it in your app's `web/` directory. Data is stored in IndexedDB.
+
+If the browser rejects a write, the call throws and later writes keep failing
+until the page is reloaded, which returns to the last saved data. A browser that
+cancels a write only after accepting it, which can happen when storage is full,
+isn't detected.
+
+Text is stored in full, but reading it back on the web stops at the first NUL
+character (`\u0000`). Store such values as a `Uint8List`.
+
+**Use one tab per database.** Each tab keeps its own copy in memory, so two
+tabs writing to the same database can overwrite each other's changes.
+
+## Windows and Linux
+
+Databases are stored in a folder named after your app's executable:
+`%APPDATA%\<executable>\shared_sqlite` on Windows, and
+`<executable>/shared_sqlite` under `$XDG_DATA_HOME` (or `$HOME/.local/share`)
+on Linux. Renaming the executable therefore changes the folder.
+
+On Windows, the plugin loads `sqlite3.dll` from the folder of your executable.
+If you don't bundle one, it uses the `winsqlite3.dll` that ships with Windows.
+To load another library, call `open.overrideFor` from
+`package:sqlite3/open.dart` before opening a database.
+
+## Testing your app
+
+Host-side Flutter tests can use a real SQLite database without an emulator or
+mocks. Import the separate testing library so the FFI backend is
+not part of your normal application imports:
+
+```dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_sqlite/shared_sqlite.dart';
+import 'package:shared_sqlite/testing.dart';
+
+late SharedSqliteFfi sqliteBackend;
+
+setUpAll(() {
+  sqliteBackend = SharedSqliteTesting.useFfi();
+});
+
+tearDownAll(() {
+  sqliteBackend.dispose();
+});
+
+test('stores a user', () async {
+  final db = await SharedSqlite.open(
+    DatabaseConfig(
+      name: 'test',
+      onCreate: ['CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)'],
+    ),
+  );
+  final id = await db.insert('users', {'name': 'Ada'});
+  expect(id, greaterThan(0));
+  await db.close();
+});
+```
+
+By default each installed backend owns a fresh system temporary directory.
+Pass `directory:` to keep database files at a chosen test path.
+
+## Database Inspector
+
+The Inspector is a Flutter DevTools extension bundled with this package. It is
+automatically initialised on the root isolate when you call
+`SharedSqlite.open(...)` in a debug build. The console prints only
+`Open DevTools → shared_sqlite`; it never prints VM-service credentials.
+
+Disable registration or just its banner before opening a database:
+
+```dart
+InspectorConnect.enabled = false;
+// Or keep the inspector enabled but silence its console banner:
+InspectorConnect.printBanner = false;
+```
+
+For a build-wide kill switch, pass
+`--dart-define=SHARED_SQLITE_INSPECTOR=false`.
+
+Open Flutter DevTools from VS Code, Android Studio/IntelliJ, or a browser,
+enable `shared_sqlite` in the **Extensions** menu, and select its tab. You can
+also check this project-level preference into your app:
+
+```yaml
+# devtools_options.yaml
+extensions:
+  - shared_sqlite: true
+```
+
+The extension can browse tables and views, inspect columns and indexes, export
+JSON, execute SQL, and edit/delete rows. Rowid tables use their hidden rowid;
+`WITHOUT ROWID` tables use the full primary-key tuple. SQL writes are opt-in,
+destructive statements require confirmation, and query results are capped at
+1,000 rows with a visible truncation indicator.
+
+The Inspector is only active in **debug mode** (`kDebugMode`). No extensions
+are registered in profile or release builds. Data travels only over the local
+DevTools DDS/VM-service connection; no hosted inspector receives it. A DevTools
+connection has full debug control of your application, so enable extensions
+only from packages you trust.
+
+If the tab is missing, confirm the app opened a database, check the DevTools
+**Extensions** menu, and restart the app plus DevTools after dependency
+upgrades. A reconnect banner appears while hot restart replaces the main
+isolate.
+
+## Security
+
+- **Databases are not encrypted.** They rely on the operating system's app
+  sandbox. Encrypt sensitive values yourself, and keep keys in the Keychain or
+  Android Keystore.
+- **Backups may include the database.** iOS backs it up by default. On Android
+  it depends on your app's backup rules.
+- **Pass values as arguments**, never by building SQL strings. `where`
+  clauses, raw SQL, and `orderBy` in the Kotlin and Swift helpers are run as
+  SQL, so don't put user input in them.
+
+Please report vulnerabilities privately, as described in the
+[security policy](https://github.com/dev-nesmin/shared_sqlite/blob/main/SECURITY.md).
+
+## SQLite versions
+
+Android and iOS use the SQLite version that ships with the operating system.
+The oldest supported is 3.18 (Android API 26), so check
+`SELECT sqlite_version()` before using newer features such as `RETURNING` or
+`DROP COLUMN`.
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| No platform implementation found | Restart the app fully after adding the plugin. In a background isolate, run the setup shown above. |
+| Already open with a different configuration | Every place that opens this name must use the same settings. Regenerate so the Dart, Kotlin and Swift files match. |
+| Database is locked or busy | Keep transactions short, and don't open the same file with another SQLite library. |
+| Opening fails on web | `web/sqlite3.wasm` is missing or doesn't match the resolved `sqlite3` version. |
+| A migration fails | Everything was rolled back. Fix the step and test by installing the new build over the old one. |
+
+## License
+
+[BSD 3-Clause](https://github.com/dev-nesmin/shared_sqlite/blob/main/LICENSE).

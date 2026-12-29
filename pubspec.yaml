@@ -1,0 +1,109 @@
+name: shared_sqlite_workspace
+description: Workspace root for the shared_sqlite monorepo.
+publish_to: none
+
+environment:
+  sdk: ^3.14.4
+
+workspace:
+  - shared_sqlite/shared_sqlite
+  - shared_sqlite/shared_sqlite_android
+  - shared_sqlite/shared_sqlite_ios
+  - shared_sqlite/shared_sqlite_web
+  - shared_sqlite/shared_sqlite_platform_interface
+  - shared_sqlite_annotations
+  - shared_sqlite_generator
+  - shared_sqlite_inspector
+  - example
+
+dev_dependencies:
+  crypto: ^3.0.6
+  melos: ^8.11.1
+
+melos:
+  repository: https://github.com/dev-nesmin/shared_sqlite
+
+  command:
+    version:
+      branch: main
+      linkToCommits: true
+      updateGitTagRefs: true
+      workspaceChangelog: true
+      message: |
+        chore(release): publish packages
+
+        {new_package_versions}
+
+  scripts:
+    analyze:
+      run: >-
+        bash tool/sdk.sh flutter pub run melos exec --fail-fast --
+        'bash "$MELOS_ROOT_PATH/tool/sdk.sh" flutter analyze'
+      description: Run flutter analyze in all Flutter packages
+      packageFilters:
+        flutter: true
+
+    analyze:dart:
+      run: >-
+        bash tool/sdk.sh flutter pub run melos exec --fail-fast --
+        'bash "$MELOS_ROOT_PATH/tool/sdk.sh" dart analyze'
+      description: Run dart analyze in pure Dart packages
+      packageFilters:
+        flutter: false
+
+    test:flutter:
+      run: >-
+        bash tool/sdk.sh flutter pub run melos exec --concurrency=1 --fail-fast --
+        'bash "$MELOS_ROOT_PATH/tool/sdk.sh" flutter test'
+      description: Run tests in Flutter packages
+      packageFilters:
+        flutter: true
+        dirExists: test
+
+    test:generator:
+      run: bash tool/test_generator.sh
+      description: Run the generator suite with its direct test runner
+
+    test:all:
+      description: Run every Flutter and generator test suite
+      steps:
+        - bash tool/sdk.sh flutter pub run melos run test:flutter --no-select
+        - bash tool/sdk.sh flutter pub run melos run test:generator
+
+    fmt:
+      run: >-
+        git ls-files '*.dart' ':!:**/*.g.dart' ':!:**/*.freezed.dart'
+        ':!:**/*.table.dart' ':!:example/lib/generated/**' |
+        xargs bash tool/sdk.sh dart format
+      description: Format tracked non-generated Dart files
+
+    fmt:check:
+      run: >-
+        git ls-files '*.dart' ':!:**/*.g.dart' ':!:**/*.freezed.dart'
+        ':!:**/*.table.dart' ':!:example/lib/generated/**' |
+        xargs bash tool/sdk.sh dart format --output=none --set-exit-if-changed
+      description: Check tracked non-generated Dart formatting
+
+    build:runner:
+      run: >-
+        bash tool/sdk.sh flutter pub run melos exec --fail-fast --
+        'bash "$MELOS_ROOT_PATH/tool/sdk.sh" flutter pub run build_runner build'
+      description: Run build_runner in packages that use code generation
+      packageFilters:
+        dependsOn: build_runner
+
+    build:runner:watch:
+      run: >-
+        bash tool/sdk.sh flutter pub run melos exec --concurrency=1 --fail-fast --
+        'bash "$MELOS_ROOT_PATH/tool/sdk.sh" flutter pub run build_runner watch'
+      description: Run build_runner in watch mode
+      packageFilters:
+        dependsOn: build_runner
+
+    clean:all:
+      run: >-
+        bash tool/sdk.sh flutter pub run melos exec --fail-fast --
+        'bash "$MELOS_ROOT_PATH/tool/sdk.sh" flutter clean'
+      description: Run flutter clean in all Flutter packages
+      packageFilters:
+        flutter: true

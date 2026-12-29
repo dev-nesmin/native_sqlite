@@ -1,0 +1,36 @@
+name: shared_sqlite_web
+description: "Web implementation of shared_sqlite using SQLite WebAssembly and IndexedDB, with migrations, transactions, and persistent database files."
+version: 0.0.1
+homepage: https://nesmin.dev
+repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite_web
+issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
+topics:
+  - sqlite
+  - database
+  - web
+resolution: workspace
+
+environment:
+  sdk: ^3.14.4
+  flutter: '>=3.50.4'
+
+flutter:
+  plugin:
+    implements: shared_sqlite
+    platforms:
+      web:
+        pluginClass: SharedSqliteWeb
+        fileName: shared_sqlite_web.dart
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  sqlite3: ^2.9.3
+  shared_sqlite_platform_interface: ^0.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

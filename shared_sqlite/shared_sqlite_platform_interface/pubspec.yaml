@@ -1,0 +1,25 @@
+name: shared_sqlite_platform_interface
+description: "Shared platform contract for the shared_sqlite Flutter plugin, including database configuration, SQL operations, transactions, and batch results."
+version: 0.0.1
+homepage: https://nesmin.dev
+repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite_platform_interface
+issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
+topics:
+  - sqlite
+  - database
+  - plugin
+resolution: workspace
+
+environment:
+  sdk: ^3.14.4
+  flutter: '>=3.50.4'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  plugin_platform_interface: ^2.1.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

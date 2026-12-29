@@ -1,0 +1,14 @@
+shared_sqlite:
+  generate_native: true
+  database_name: 'example_app'
+  include_examples: true
+  android:
+    enabled: true
+    output_path: 'android/app/src/main/kotlin/com/example/shared_sqlite_example/generated'
+    package: 'com.example.shared_sqlite_example.generated'
+    generate_helpers: true
+
+  ios:
+    enabled: true
+    output_path: 'ios/Runner/Generated'
+    generate_helpers: true

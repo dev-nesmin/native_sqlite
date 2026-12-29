@@ -1,0 +1,10 @@
+shared_sqlite
+
+The compiled DevTools extension includes the Roboto and Roboto Mono fonts:
+
+  Copyright 2011 and 2015 Google Inc. All Rights Reserved.
+
+The fonts are licensed under the Apache License, Version 2.0, and are
+unmodified. A copy of that license is provided in LICENSES/Apache-2.0.txt.
+Licenses of the other bundled Dart and Flutter components are in
+shared_sqlite/shared_sqlite/extension/devtools/build/assets/NOTICES.

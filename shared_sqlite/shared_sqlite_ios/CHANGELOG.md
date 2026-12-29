@@ -1,0 +1,6 @@
+## 0.0.1
+
+- Add the iOS system SQLite backend with Swift and Flutter sharing the same connection.
+- Support migrations, typed SQL values, transactions, batches, and generated native helpers.
+- Call Swift directly from Dart through FFIgen bindings instead of a method channel.
+- Report changes committed by Swift code to Flutter immediately.

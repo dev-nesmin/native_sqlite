@@ -1,0 +1,6 @@
+## 0.0.1
+
+- Define the shared database configuration, query result, and error contracts.
+- Add platform operations for CRUD, transactions, batches, migrations, and database lifecycle management.
+- Add the bridge base class shared by the FFI and JNI implementations.
+- Add `externalChanges` for changes committed outside the current isolate.

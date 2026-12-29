@@ -1,0 +1,58 @@
+name: shared_sqlite_example
+description: A comprehensive example app demonstrating all features of the shared_sqlite plugin
+version: 1.0.0+1
+publish_to: 'none'
+resolution: workspace
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Shared SQLite plugin dependencies
+  shared_sqlite: any
+
+  # Direct Dart to Kotlin and Swift calls of the native demo
+  code_assets: ^2.2.0
+  ffi: ^2.1.4
+  hooks: ^2.2.0
+  jni: ^1.3.0
+  jni_flutter: any
+  native_toolchain_c: ^0.19.7
+  objective_c: ^9.6.4
+
+  # UI dependencies
+  cupertino_icons: ^1.0.2
+  go_router: ^18.0.0
+  material_ui: ^1.14.0
+  web: ^1.1.1
+
+  # Used by lib/models (Freezed / JSON code generation)
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.12.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  shared_sqlite_platform_interface: any
+  plugin_platform_interface: ^2.1.8
+
+  # Code generation
+  build_runner: ^2.17.2
+  shared_sqlite_generator:
+    path: ../shared_sqlite_generator
+  flutter_launcher_icons: ^0.14.4
+  ffigen: ^23.0.0
+  freezed: ^4.0.3
+  jnigen: ^1.1.1
+  json_serializable: ^6.15.2
+
+
+
+flutter:
+  uses-material-design: true

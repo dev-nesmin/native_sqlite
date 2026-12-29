@@ -1,0 +1,52 @@
+name: Deploy Inspector to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'shared_sqlite_inspector/**'
+      - 'shared_sqlite/shared_sqlite/lib/inspector_protocol.dart'
+      - 'pubspec.lock'
+      - '.github/workflows/deploy-inspector.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: 3.50.4
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build the inspector for its GitHub Pages address
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+        working-directory: shared_sqlite_inspector
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: shared_sqlite_inspector/build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
