@@ -1,4 +1,4 @@
-## 0.0.1
+## 0.1.0
 
 - Define the shared database configuration, query result, and error contracts.
 - Add platform operations for CRUD, transactions, batches, migrations, and database lifecycle management.

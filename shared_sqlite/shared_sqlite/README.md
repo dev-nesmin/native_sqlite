@@ -40,10 +40,10 @@ macOS is not supported. Linux users need the system SQLite library that provides
 
 ```yaml
 dependencies:
-  shared_sqlite: ^0.0.1
+  shared_sqlite: ^0.1.0
 
 dev_dependencies:
-  shared_sqlite_generator: ^0.0.1
+  shared_sqlite_generator: ^0.1.0
   build_runner: ^2.17.2
 ```
 

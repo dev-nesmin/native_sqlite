@@ -1,4 +1,4 @@
-## 0.0.1
+## 0.1.0
 
 - Add database handles with parameterized SQL, CRUD, interactive transactions, and batch operations.
 - Support versioned migrations and shared connections between Flutter and native Android and iOS code.

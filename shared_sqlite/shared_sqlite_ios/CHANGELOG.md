@@ -1,4 +1,4 @@
-## 0.0.1
+## 0.1.0
 
 - Add the iOS system SQLite backend with Swift and Flutter sharing the same connection.
 - Support migrations, typed SQL values, transactions, batches, and generated native helpers.
