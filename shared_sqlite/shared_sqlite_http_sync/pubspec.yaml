@@ -1,0 +1,55 @@
+name: shared_sqlite_http_sync
+description: "Keeps shared_sqlite tables in sync with your REST API, in both directions and in the background, using your existing endpoints."
+version: 0.2.0
+homepage: https://nesmin.dev
+repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite_http_sync
+issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
+topics:
+  - sqlite
+  - sync
+  - rest
+  - offline
+resolution: workspace
+
+environment:
+  sdk: ^3.14.4
+  flutter: '>=3.50.4'
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.nesmin.shared_sqlite.http_sync
+        pluginClass: HttpSyncPlugin
+      ios:
+        pluginClass: HttpSyncPlugin
+      linux:
+        dartPluginClass: HttpSyncDesktop
+        dartFileName: src/desktop_plugin.dart
+      web:
+        pluginClass: HttpSyncWeb
+        fileName: src/web_plugin.dart
+      windows:
+        dartPluginClass: HttpSyncDesktop
+        dartFileName: src/desktop_plugin.dart
+
+dependencies:
+  flutter:
+    sdk: flutter
+  code_assets: ^2.2.0
+  ffi: ^2.1.4
+  flutter_web_plugins:
+    sdk: flutter
+  hooks: ^2.2.0
+  http: ^1.6.0
+  jni: ^1.3.0
+  native_toolchain_c: ^0.19.7
+  objective_c: ^9.6.4
+  shared_sqlite: ^0.2.0
+  shared_sqlite_android: ^0.2.0
+  shared_sqlite_ios: ^0.2.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  ffigen: ^23.0.0
+  jnigen: ^1.1.1

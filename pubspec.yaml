@@ -10,6 +10,7 @@ workspace:
   - shared_sqlite/shared_sqlite_android
   - shared_sqlite/shared_sqlite_ios
   - shared_sqlite/shared_sqlite_web
+  - shared_sqlite/shared_sqlite_http_sync
   - shared_sqlite/shared_sqlite_platform_interface
   - shared_sqlite_annotations
   - shared_sqlite_generator

@@ -30,8 +30,8 @@ Xcode and CocoaPods.
 
 Generated Dart, Kotlin, Swift, and schema files must be regenerated rather
 than edited by hand. After changing `SharedSqliteBridge.kt`,
-`SharedSqliteBridge.swift`, or the example's `NativeDemo` classes, run
-`tool/generate_bindings.sh` (macOS with Xcode and the Android SDK) to update the
+`SharedSqliteBridge.swift`, their `HttpSyncBridge` counterparts, or the
+example's `NativeDemo` classes, run `tool/generate_bindings.sh` (macOS with Xcode and the Android SDK) to update the
 JNIgen and FFIgen bindings. After changing models or the generator, run:
 
 ```sh
@@ -99,6 +99,8 @@ the middle number (0.1.0 to 0.2.0) and anything else the last one.
 
 If the workflow stops halfway, run it again; it skips what is already published.
 A published version can't be changed or deleted, only retracted.
+
+The first version of a new package can't be published this way, see below.
 
 ### First release
 

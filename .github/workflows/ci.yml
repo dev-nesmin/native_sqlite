@@ -291,6 +291,7 @@ jobs:
           - shared_sqlite/shared_sqlite_ios
           - shared_sqlite/shared_sqlite_web
           - shared_sqlite/shared_sqlite
+          - shared_sqlite/shared_sqlite_http_sync
           - shared_sqlite_annotations
           - shared_sqlite_generator
     runs-on: ubuntu-latest

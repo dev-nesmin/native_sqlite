@@ -9,14 +9,18 @@ const _packages = [
   'shared_sqlite/shared_sqlite_ios',
   'shared_sqlite/shared_sqlite_web',
   'shared_sqlite/shared_sqlite',
+  'shared_sqlite/shared_sqlite_http_sync',
   'shared_sqlite_generator',
 ];
-const _podspec =
-    'shared_sqlite/shared_sqlite_ios/ios/shared_sqlite_ios.podspec';
+const _podspecs = [
+  'shared_sqlite/shared_sqlite_ios/ios/shared_sqlite_ios.podspec',
+  'shared_sqlite/shared_sqlite_http_sync/ios/shared_sqlite_http_sync.podspec',
+];
 const _extensionConfig =
     'shared_sqlite/shared_sqlite/extension/devtools/config.yaml';
 const _readmes = [
   'shared_sqlite/shared_sqlite/README.md',
+  'shared_sqlite/shared_sqlite_http_sync/README.md',
   'shared_sqlite_generator/README.md',
 ];
 
@@ -59,7 +63,9 @@ Iterable<(String, RegExp)> get _locations sync* {
     yield (_pubspec(package), _pubspecVersion);
     yield (_pubspec(package), _constraint);
   }
-  yield (_podspec, _podVersion);
+  for (final podspec in _podspecs) {
+    yield (podspec, _podVersion);
+  }
   yield (_extensionConfig, _pubspecVersion);
   for (final readme in _readmes) {
     yield (readme, _constraint);

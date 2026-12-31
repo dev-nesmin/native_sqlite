@@ -13,6 +13,7 @@ passing.
 | Package | Purpose |
 |---|---|
 | [shared_sqlite](shared_sqlite/shared_sqlite) | The plugin: add this to your app |
+| [shared_sqlite_http_sync](shared_sqlite/shared_sqlite_http_sync) | Optional: sync tables with your REST API |
 | [shared_sqlite_generator](shared_sqlite_generator) | Code generator, as a dev dependency |
 | [shared_sqlite_annotations](shared_sqlite_annotations) | Model annotations |
 | [shared_sqlite_android](shared_sqlite/shared_sqlite_android) | Android implementation |

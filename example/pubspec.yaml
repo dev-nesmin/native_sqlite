@@ -13,6 +13,7 @@ dependencies:
 
   # Shared SQLite plugin dependencies
   shared_sqlite: any
+  shared_sqlite_http_sync: any
 
   # Direct Dart to Kotlin and Swift calls of the native demo
   code_assets: ^2.2.0

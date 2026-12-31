@@ -18,6 +18,8 @@ passing. Read and write from either side.
 - **Versioned migrations** that run in one transaction and roll back on
   failure.
 - **Transactions and batches.**
+- **Optional sync with your REST API**, in both directions, with
+  [`shared_sqlite_http_sync`](https://pub.dev/packages/shared_sqlite_http_sync).
 - **No platform channels.** Dart calls Swift through FFIgen bindings and Kotlin
   through JNIgen bindings.
 - **A database inspector** built into Flutter DevTools.

@@ -7,6 +7,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 android_package="$repo_root/shared_sqlite/shared_sqlite_android"
+sync_package="$repo_root/shared_sqlite/shared_sqlite_http_sync"
 ios_package="$repo_root/shared_sqlite/shared_sqlite_ios"
 example="$repo_root/example"
 work="$(mktemp -d)"
@@ -22,11 +23,15 @@ kotlin_bindings() {
   # JNIgen reads compiled classes, so both modules are built first.
   (cd "$example" && bash "$repo_root/tool/sdk.sh" flutter build apk --config-only)
   (cd "$example/android" && ./gradlew --quiet \
-    :shared_sqlite_android:bundleLibRuntimeToJarDebug :app:bundleDebugClassesToCompileJar)
-  local plugin_jar app_jar
+    :shared_sqlite_android:bundleLibRuntimeToJarDebug \
+    :shared_sqlite_http_sync:bundleLibRuntimeToJarDebug \
+    :app:bundleDebugClassesToCompileJar)
+  local plugin_jar sync_jar app_jar
   plugin_jar="$(find "$example/build/shared_sqlite_android/intermediates/runtime_library_classes_jar/debug" -name classes.jar)"
+  sync_jar="$(find "$example/build/shared_sqlite_http_sync/intermediates/runtime_library_classes_jar/debug" -name classes.jar)"
   app_jar="$(find "$example/build/app/intermediates/compile_app_classes_jar/debug" -name classes.jar)"
   run_dart "$android_package" tool/jnigen.dart "$plugin_jar"
+  run_dart "$sync_package" tool/jnigen.dart "$sync_jar"
   run_dart "$example" tool/jnigen.dart "$app_jar"
 }
 
@@ -45,12 +50,16 @@ swift_bindings() {
     -module-name shared_sqlite_ios -parse-as-library \
     -emit-objc-header-path "$work/bridge.h" \
     "$ios_package"/ios/shared_sqlite_ios/Sources/shared_sqlite_ios/*.swift
+  "${swift[@]}" -typecheck -module-name shared_sqlite_http_sync -parse-as-library \
+    -emit-objc-header-path "$work/sync.h" \
+    "$sync_package"/ios/shared_sqlite_http_sync/Sources/shared_sqlite_http_sync/*.swift
   "${swift[@]}" -typecheck -module-name Runner -parse-as-library \
     -import-objc-header "$example/ios/Runner/Runner-Bridging-Header.h" \
     -emit-objc-header-path "$work/demo.h" \
     "$example"/ios/Runner/*.swift "$example"/ios/Runner/Generated/*.swift
 
   run_dart "$ios_package" tool/ffigen.dart "$work/bridge.h"
+  run_dart "$sync_package" tool/ffigen.dart "$work/sync.h"
   run_dart "$example" tool/ffigen.dart "$work/demo.h"
 }
 
