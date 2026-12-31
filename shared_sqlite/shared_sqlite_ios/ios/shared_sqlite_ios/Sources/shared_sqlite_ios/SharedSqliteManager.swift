@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 /// Receives the tables of a committed change; an empty set means any table.
-protocol SharedSqliteChangeListener: AnyObject {
+public protocol SharedSqliteChangeListener: AnyObject {
     func databaseDidChange(name: String, tables: Set<String>)
 }
 
@@ -107,8 +107,8 @@ public class SharedSqliteManager {
 
     private init() {}
 
-    /// Holds `listener` weakly, so it ends with the Dart isolate that owns it.
-    func addChangeListener(_ listener: SharedSqliteChangeListener) {
+    /// Calls `listener` after every committed change while its owner keeps it.
+    public func addChangeListener(_ listener: SharedSqliteChangeListener) {
         listenerLock.lock()
         defer { listenerLock.unlock() }
         changeListeners.add(listener)

@@ -341,7 +341,7 @@ public final class SharedSqliteBridge: NSObject {
 }
 
 extension SharedSqliteBridge: SharedSqliteChangeListener {
-    func databaseDidChange(name: String, tables: Set<String>) {
+    public func databaseDidChange(name: String, tables: Set<String>) {
         guard Thread.current.threadDictionary[Self.ownerKey] as? NSObject !== isolate else { return }
         reply(Self.changeEvent, Self.codec.encode([name, Array(tables)]) ?? Data())
     }

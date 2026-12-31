@@ -1,6 +1,7 @@
 ## 0.2.0
 
 - Update to shared_sqlite 0.2.0.
+- Let Swift code listen for committed changes with `addChangeListener`.
 
 ## 0.1.0
 

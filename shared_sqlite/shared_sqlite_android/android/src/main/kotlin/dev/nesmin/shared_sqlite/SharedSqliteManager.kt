@@ -16,6 +16,7 @@ import android.os.Looper
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
@@ -24,7 +25,7 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /** Receives the tables of a committed change; an empty set means any table. */
-internal fun interface SharedSqliteChangeListener {
+fun interface SharedSqliteChangeListener {
     fun onChange(name: String, tables: Set<String>)
 }
 
@@ -68,6 +69,11 @@ open class SharedSqliteManager {
             var statements = 0
             var hasSql = false
             var index = 0
+            // A trigger contains statements of its own and ends with "; END".
+            val firstWords = mutableListOf<String>()
+            var isTrigger = false
+            var afterSemicolon = false
+            var triggerEnded = false
 
             while (index < sql.length) {
                 val char = sql[index]
@@ -89,14 +95,39 @@ open class SharedSqliteManager {
                         index = minOf(index + 2, sql.length)
                     }
                     char == ';' -> {
-                        if (hasSql) {
+                        if (isTrigger && !triggerEnded) {
+                            afterSemicolon = true
+                        } else if (hasSql) {
                             statements++
                             hasSql = false
+                            isTrigger = false
+                            firstWords.clear()
                         }
                         index++
                     }
+                    char.isLetter() || char == '_' -> {
+                        hasSql = true
+                        val start = index
+                        while (index < sql.length &&
+                            (sql[index].isLetterOrDigit() || sql[index] == '_' || sql[index] == '$')
+                        ) {
+                            index++
+                        }
+                        val word = sql.substring(start, index).uppercase(Locale.ROOT)
+                        if (isTrigger) {
+                            triggerEnded = afterSemicolon && word == "END"
+                            afterSemicolon = false
+                        } else if (firstWords.size < 3) {
+                            firstWords += word
+                            isTrigger = word == "TRIGGER" && firstWords[0] == "CREATE" &&
+                                (firstWords.size == 2 || firstWords[1] in setOf("TEMP", "TEMPORARY"))
+                            afterSemicolon = false
+                            triggerEnded = false
+                        }
+                    }
                     char == '\'' || char == '"' || char == '`' -> {
                         hasSql = true
+                        afterSemicolon = false
                         val quote = char
                         index++
                         while (index < sql.length) {
@@ -114,12 +145,14 @@ open class SharedSqliteManager {
                     }
                     char == '[' -> {
                         hasSql = true
+                        afterSemicolon = false
                         index++
                         while (index < sql.length && sql[index] != ']') index++
                         if (index < sql.length) index++
                     }
                     else -> {
                         hasSql = true
+                        afterSemicolon = false
                         index++
                     }
                 }
@@ -262,8 +295,8 @@ open class SharedSqliteManager {
     private val changeListeners =
         CopyOnWriteArrayList<WeakReference<SharedSqliteChangeListener>>()
 
-    /** Holds [listener] weakly, so it ends with the Dart isolate that owns it. */
-    internal fun addChangeListener(listener: SharedSqliteChangeListener) {
+    /** Calls [listener] after every committed change while its owner keeps it. */
+    fun addChangeListener(listener: SharedSqliteChangeListener) {
         changeListeners.add(WeakReference(listener))
     }
 

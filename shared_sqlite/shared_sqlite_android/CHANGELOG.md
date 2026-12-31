@@ -1,6 +1,8 @@
 ## 0.2.0
 
 - Update to shared_sqlite 0.2.0.
+- Fix `CREATE TRIGGER` being rejected as more than one statement.
+- Let Kotlin code listen for committed changes with `addChangeListener`.
 
 ## 0.1.0
 
