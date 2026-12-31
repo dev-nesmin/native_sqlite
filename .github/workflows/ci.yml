@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -37,7 +37,7 @@ jobs:
             ':!:example/lib/generated/**' \
             | xargs dart format --output=none --set-exit-if-changed
       - name: Check package and podspec versions
-        run: dart tool/check_package_versions.dart
+        run: dart tool/release.dart check
 
   test-dart:
     runs-on: ubuntu-latest

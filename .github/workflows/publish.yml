@@ -1,0 +1,53 @@
+name: Publish to pub.dev
+
+# Runs only for version tags such as v0.1.0. Each package must exist on pub.dev
+# and trust this repository; see "Releasing" in CONTRIBUTING.md.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Waits for the maintainer's approval. The rule is in the repository settings,
+    # because a tag runs the copy of this file in the tagged commit.
+    environment: pub.dev
+    permissions:
+      actions: read
+      contents: read
+      # Lets pub.dev verify this workflow, so no password or key is stored.
+      id-token: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit of main that passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$TAG is not on main."
+            exit 1
+          }
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&status=success" --jq .total_count)"
+          if [[ "$passed" == 0 ]]; then
+            echo "::error::CI has not passed on main for this commit."
+            exit 1
+          fi
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: 3.50.4
+          channel: stable
+      - run: flutter pub get
+      - run: ./tool/publish.sh "${TAG#v}"

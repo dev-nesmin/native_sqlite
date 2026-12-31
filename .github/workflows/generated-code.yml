@@ -10,7 +10,7 @@ on:
       - 'tool/test_generated_code.sh'
       - '.github/workflows/generated-code.yml'
   push:
-    branches: [main, master]
+    branches: [main, develop]
     paths:
       - 'shared_sqlite/**'
       - 'shared_sqlite_annotations/**'

@@ -23,17 +23,6 @@ dev_dependencies:
 melos:
   repository: https://github.com/dev-nesmin/shared_sqlite
 
-  command:
-    version:
-      branch: main
-      linkToCommits: true
-      updateGitTagRefs: true
-      workspaceChangelog: true
-      message: |
-        chore(release): publish packages
-
-        {new_package_versions}
-
   scripts:
     analyze:
       run: >-

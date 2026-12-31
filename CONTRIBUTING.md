@@ -58,24 +58,55 @@ Use the pull-request checklist and explain any platform or integration test
 that could not be run. Report security issues privately as described in
 [SECURITY.md](SECURITY.md).
 
-## Publishing
+## Branches
 
-Publish from a clean `main` whose CI run is green. Each package must be on
-pub.dev before the packages that depend on it, so keep this order:
+- `main` is what is on pub.dev. It only changes through a release.
+- `develop` is the next version. Start `feat/...` and `fix/...` branches from it
+  and open pull requests against it.
 
-1. `shared_sqlite_annotations` and `shared_sqlite/shared_sqlite_platform_interface`
-2. `shared_sqlite/shared_sqlite_android`, `shared_sqlite/shared_sqlite_ios` and
-   `shared_sqlite/shared_sqlite_web`
-3. `shared_sqlite/shared_sqlite`
-4. `shared_sqlite_generator`
+For an urgent fix, branch from `main`, release it, then merge `main` back into
+`develop`.
 
-In each package, check the file list first and then publish:
+## Versions
 
-```sh
-puro flutter pub publish --dry-run
-puro flutter pub publish
-```
+All packages share one version and are released together, following
+[semantic versioning](https://semver.org/). Before 1.0, a breaking change raises
+the middle number (0.1.0 to 0.2.0) and anything else the last one.
 
-A published version can't be changed or deleted, only retracted. For a later
-release, update the versions and changelogs, then run
-`puro dart tool/check_package_versions.dart`.
+## Releasing
+
+1. On `develop`, set the version and describe the changes in each
+   `CHANGELOG.md`:
+
+   ```sh
+   puro dart tool/release.dart set 0.1.0
+   puro dart tool/release.dart check
+   ```
+
+2. Merge `develop` into `main` through a pull request and wait for CI to pass on
+   `main`.
+3. Tag that commit. The tag starts the
+   [publish workflow](.github/workflows/publish.yml), which publishes every
+   package in the right order:
+
+   ```sh
+   git switch main && git pull
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+4. Approve the run on the repository's **Actions** page. Nothing is published
+   before that.
+
+If the workflow stops halfway, run it again; it skips what is already published.
+A published version can't be changed or deleted, only retracted.
+
+### First release
+
+pub.dev accepts a package's first version only from a person. From a clean `main`
+whose CI run is green, run `puro flutter pub publish` in each folder listed by
+`puro dart tool/release.dart packages`, in that order.
+
+Then open **Admin → Automated publishing** for each package on pub.dev, enable
+publishing from GitHub Actions, and enter the repository `dev-nesmin/shared_sqlite`
+and the tag pattern `v{{version}}`. Also turn on **Require GitHub Actions
+environment** and enter `pub.dev`; without it, the approval can be bypassed.
