@@ -1,5 +1,7 @@
 import 'package:shared_sqlite_generator/src/helpers/naming.dart';
 import 'package:shared_sqlite_generator/src/helpers/schema_snapshot_helper.dart';
+import 'package:shared_sqlite_generator/src/helpers/type_utils.dart';
+import 'package:shared_sqlite_generator/src/models/column_info.dart';
 import 'package:shared_sqlite_generator/src/models/table_info.dart';
 import 'package:shared_sqlite_generator/src/sql/schema_sql.dart';
 
@@ -48,9 +50,39 @@ class SchemaGenerator {
       );
     }
 
+    _writeSync(buffer, table);
     buffer.writeln('}');
 
     return buffer.toString();
+  }
+
+  /// Writes what `SyncTable.of` in shared_sqlite_http_sync needs to know. A
+  /// record of core types, so that models don't depend on that package.
+  void _writeSync(StringBuffer buffer, TableInfo table) {
+    buffer.writeln();
+    buffer.writeln('  /// Describes this table to `shared_sqlite_http_sync`.');
+    buffer.writeln(
+      '  static const ({String table, Map<String, String> types}) sync = (',
+    );
+    buffer.writeln('    table: tableName,');
+    buffer.writeln('    types: {');
+    for (final column in table.nonPrimaryColumns) {
+      if (_syncType(column) case final type?) {
+        buffer.writeln("      ${_dartString(column.sqlName)}: '$type',");
+      }
+    }
+    buffer.writeln('    },');
+    buffer.writeln('  );');
+  }
+
+  /// The `SyncType` name for values that JSON represents differently than the
+  /// database, or null.
+  String? _syncType(ColumnInfo column) {
+    if (column.hasConverter) return null;
+    if (column.isJsonField) return 'json';
+    if (TypeUtils.isBool(column.dartType)) return 'boolean';
+    if (TypeUtils.isDateTime(column.dartType)) return 'dateTime';
+    return null;
   }
 
   String _dartString(String value) {

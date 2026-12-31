@@ -28,6 +28,12 @@ abstract class FreezedAdvancedUserSchema {
   static const String PRIORITY = 'priority';
   static const String CREATED_AT = 'created_at';
   static const String IS_VERIFIED = 'is_verified';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {'created_at': 'dateTime', 'is_verified': 'boolean'},
+  );
 }
 
 FreezedAdvancedUser _FreezedAdvancedUserFromMap(Map<String, Object?> map) {

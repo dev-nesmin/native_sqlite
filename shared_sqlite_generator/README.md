@@ -95,6 +95,12 @@ class UserSchema {
   static const String ID = 'id';
   static const String NAME = 'name';
   static const String EMAIL = 'email';
+
+  // For SyncTable.of in shared_sqlite_http_sync
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {'created_at': 'dateTime'},
+  );
 }
 ```
 

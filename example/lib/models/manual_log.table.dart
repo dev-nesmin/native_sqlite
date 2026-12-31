@@ -22,6 +22,12 @@ abstract class ManualLogSchema {
   // Column names
   static const String ID = 'id';
   static const String MESSAGE = 'message';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {},
+  );
 }
 
 ManualLog _ManualLogFromMap(Map<String, Object?> map) {

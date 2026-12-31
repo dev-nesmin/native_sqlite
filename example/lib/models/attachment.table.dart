@@ -23,6 +23,12 @@ abstract class AttachmentSchema {
   static const String ID = 'id';
   static const String FILENAME = 'filename';
   static const String BYTES = 'bytes';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {},
+  );
 }
 
 Attachment _AttachmentFromMap(Map<String, Object?> map) {

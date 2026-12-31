@@ -35,6 +35,16 @@ abstract class UserSchema {
   static const String IS_ACTIVE = 'is_active';
   static const String CREATED_AT = 'created_at';
   static const String UPDATED_AT = 'updated_at';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {
+      'is_active': 'boolean',
+      'created_at': 'dateTime',
+      'updated_at': 'dateTime',
+    },
+  );
 }
 
 User _UserFromMap(Map<String, Object?> map) {

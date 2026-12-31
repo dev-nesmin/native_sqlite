@@ -28,6 +28,12 @@ abstract class SyncEventSchema {
   static const String SOURCE = 'source';
   static const String MESSAGE = 'message';
   static const String CREATED_AT = 'created_at';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {'created_at': 'dateTime'},
+  );
 }
 
 SyncEvent _SyncEventFromMap(Map<String, Object?> map) {

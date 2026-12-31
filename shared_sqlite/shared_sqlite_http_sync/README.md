@@ -52,8 +52,27 @@ await db.insert('visits', {'id': SharedSqliteUuid.generate(), 'title': 'Hi'});
 Call `HttpSync.start` on every start of the app, after opening the database. It
 syncs once, and again whenever the app comes back to the foreground.
 
-It also works with generated models: pass `DatabaseManager.currentDatabase` and
-the table names.
+### With generated models
+
+Models annotated with `@DbTable` already describe their tables. Pass the
+generated `sync` constant instead of a name:
+
+```dart
+final sync = await HttpSync.start(
+  DatabaseManager.currentDatabase,
+  const HttpSyncConfig(
+    baseUrl: 'https://api.example.com/v1',
+    tables: [SyncTable.of(VisitSchema.sync, since: SyncSince())],
+  ),
+);
+```
+
+`bool` fields are then sent as true/false, `DateTime` as ISO 8601 and
+`@JsonField` as JSON, without listing them. Needs `shared_sqlite_generator`
+0.2.0; run `build_runner` again after updating.
+
+Table and column names can also be plain strings, for tables without a model:
+`SyncTable('visits')`.
 
 ## Describing your API
 
@@ -67,8 +86,8 @@ the table names.
 
 ```dart
 tables: [
-  SyncTable('users', ids: SyncIds.server),
-  SyncTable('posts', ids: SyncIds.server), // posts.user_id refers to users
+  SyncTable.of(UserSchema.sync, ids: SyncIds.server),
+  SyncTable.of(PostSchema.sync, ids: SyncIds.server), // has a user_id
 ]
 ```
 
@@ -79,25 +98,39 @@ List parent tables before the tables that refer to them.
 Columns are sent under their own names. Change what differs:
 
 ```dart
+SyncTable.of(
+  VisitSchema.sync,
+  path: 'field-visits',
+  columns: {
+    VisitSchema.DONE: SyncColumn(field: 'is_done'), // still true/false
+    VisitSchema.CREATED_AT: SyncColumn(type: SyncType.stored), // ms, not ISO
+    VisitSchema.DRAFT_NOTE: SyncColumn.local(), // never leaves the device
+  },
+)
+```
+
+Without a generated model, name the types yourself:
+
+```dart
 SyncTable(
   'visits',
-  path: 'field-visits',
   columns: {
     'done': SyncColumn(field: 'is_done', type: SyncType.boolean),
     'created_at': SyncColumn(type: SyncType.dateTime), // ms <-> ISO 8601
     'tags': SyncColumn(type: SyncType.json),
-    'draft_note': SyncColumn.local(), // never leaves the device
   },
 )
 ```
+
+Fields with `@UseConverter`, enums and `Duration` are sent as stored.
 
 `BLOB` columns are sent as base64. Fields without a matching column are ignored.
 
 ### Fetching
 
 ```dart
-SyncTable(
-  'visits',
+SyncTable.of(
+  VisitSchema.sync,
   itemsField: 'data', // {"data": [...], "next": "..."}
   paging: SyncPaging.cursor(nextField: 'next'),
   since: SyncSince(param: 'updated_since', field: 'updated_at'),
@@ -134,8 +167,8 @@ When a user signs out, call `sync.reset()` and clear your tables.
 ### One-way tables
 
 ```dart
-SyncTable(
-  'locations',
+SyncTable.of(
+  LocationSchema.sync,
   direction: SyncDirection.push,
   batchSize: 100,
   deleteAfterUpload: true,
@@ -143,6 +176,71 @@ SyncTable(
 ```
 
 `batchSize` sends new rows together as one JSON array.
+
+## All options
+
+### `HttpSyncConfig`
+
+| Option | Default | |
+|---|---|---|
+| `baseUrl` | required | Address that all table paths are added to |
+| `tables` | required | The synced tables, parents first |
+| `headers` | `{}` | Sent with every request |
+| `params` | `{}` | Extra fields in the JSON body of every row sent, such as a device id |
+| `auth` | none | Bearer token and its renewal |
+| `autoSync` | `true` | Send changes shortly after they are written |
+| `minPending` | `1` | How many changes must wait before an automatic upload |
+| `interval` | none | Also sync regularly, in both directions |
+| `wifiOnly` | `false` | No automatic syncs on mobile data (Android and iOS) |
+| `timeout` | 60 seconds | How long a request may take |
+| `conflict` | `keepLocal` | Which side wins if a row changed on both |
+| `allowInsecureHttp` | `false` | Allow `http://`, for development |
+
+### `SyncTable`
+
+| Option | Default | |
+|---|---|---|
+| `path` | table name | The resource's path below `baseUrl` |
+| `direction` | `both` | `both`, `push` or `pull` |
+| `ids` | `shared` | Who creates the ids: `shared` or `server` |
+| `idField` | `'id'` | JSON field with the id |
+| `columns` | `{}` | JSON names and types that differ, and local columns |
+| `createMethod` | `'POST'` | `POST`, `PUT` or `PATCH` for new rows |
+| `updateMethod` | `'PUT'` | `PUT`, `PATCH` or `POST` for changed rows |
+| `rootProperty` | none | Field to wrap sent rows in: `{"visit": {...}}` |
+| `batchSize` | `1` | New rows per request; more than 1 sends a list |
+| `deleteAfterUpload` | `false` | Delete local rows once sent, for logs |
+| `uploadExisting` | `true` | Also send rows from before the first sync |
+| `itemsField` | none | Response field with the rows, such as `data` |
+| `query` | `{}` | Extra query parameters when fetching |
+| `paging` | none | `SyncPaging.page`, `.offset` or `.cursor` |
+| `since` | none | Fetch only what changed |
+| `deletedField` | none | JSON field that marks deleted rows |
+| `deleteMissing` | `false` | Delete local rows the server no longer lists |
+
+With `createMethod: 'PUT'` and shared ids, a new row goes to `/visits/{id}`.
+Batches and rows with server ids always go to `/visits`.
+
+This sends up to 25 rows at once, as soon as 10 are waiting:
+
+```dart
+HttpSyncConfig(
+  baseUrl: 'https://api.example.com/v1',
+  minPending: 10,
+  params: {'device_id': 'abc-123'},
+  tables: [
+    SyncTable.of(
+      LocationSchema.sync,
+      direction: SyncDirection.push,
+      batchSize: 25,
+      rootProperty: 'locations',
+    ),
+  ],
+)
+// {"device_id": "abc-123", "locations": [{...}, {...}]}
+```
+
+Without `rootProperty`, `params` are added to each row instead.
 
 ## Status and errors
 

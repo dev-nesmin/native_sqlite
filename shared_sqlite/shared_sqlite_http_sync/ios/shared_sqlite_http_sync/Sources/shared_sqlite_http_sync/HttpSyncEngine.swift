@@ -46,6 +46,7 @@ final class HttpSyncEngine {
     private let notify: (Set<String>) -> Void
     private let tables: [Table]
     private let keepServer: Bool
+    private let params: Json
     private var db: Connection!
     private var session: URLSession!
 
@@ -59,6 +60,7 @@ final class HttpSyncEngine {
         self.notify = notify
         tables = plan.tables.map(Table.init)
         keepServer = plan.flag("keepServer")
+        params = plan.values["params"] as? Json ?? [:]
     }
 
     /// Ends the running sync of `plan`; its changes stay queued.
@@ -200,10 +202,10 @@ final class HttpSyncEngine {
 
     /// Returns false if the rows should be tried one by one.
     private func createMany(_ table: Table, _ rows: [(Row, Json)]) throws -> Bool {
-        let response = try send("POST", url(table), body: rows.map(\.1), key: rows[0].0["change_id"] as? String)
+        let response = try send(table.createMethod, url(table), body: payload(table, rows.map(\.1)), key: rows[0].0["change_id"] as? String)
         guard response.ok else { return false }
         let answers = response.json as? [Any]
-            ?? table.itemsField.flatMap { (response.json as? Json)?[$0] as? [Any] } ?? []
+            ?? table.wrappers.lazy.compactMap { (response.json as? Json)?[$0] as? [Any] }.first ?? []
         let matches = answers.count == rows.count
         if table.serverIds && !matches && !table.deleteAfterUpload {
             for (entry, _) in rows { try fail(entry, "The batch answer does not list the created rows.") }
@@ -216,9 +218,13 @@ final class HttpSyncEngine {
     }
 
     private func create(_ table: Table, _ entry: Row, _ body: Json) throws {
-        let response = try send("POST", url(table), body: body, key: entry["change_id"] as? String)
+        let hasAddress = table.createMethod != "POST" && !table.serverIds
+        let response = try send(
+            table.createMethod, hasAddress ? url(table, remoteId(entry)) : url(table),
+            body: payload(table, body), key: entry["change_id"] as? String
+        )
         if response.ok {
-            try settle(table, entry, response.json as? Json)
+            try settle(table, entry, answer(table, response.json))
         } else if response.isConflict && !table.serverIds {
             // The server has this id already.
             try transaction {
@@ -235,9 +241,9 @@ final class HttpSyncEngine {
 
     private func pushUpdate(_ table: Table, _ entry: Row) throws -> Bool {
         guard let body = try body(table, entry) else { return false }
-        let response = try send(table.updateMethod, url(table, remoteId(entry)), body: body)
+        let response = try send(table.updateMethod, url(table, remoteId(entry)), body: payload(table, body))
         if response.ok {
-            try settle(table, entry, response.json as? Json)
+            try settle(table, entry, answer(table, response.json))
         } else if response.isConflict && keepServer {
             try takeServerRow(table, entry)
         } else {
@@ -270,6 +276,26 @@ final class HttpSyncEngine {
             }
         }
         return true
+    }
+
+    /// The request body for one row.
+    private func payload(_ table: Table, _ row: Json) -> Any {
+        withParams(table.rootProperty.map { [$0: row] } ?? row)
+    }
+
+    /// The request body for several rows.
+    private func payload(_ table: Table, _ rows: [Json]) -> Any {
+        table.rootProperty.map { withParams([$0: rows]) } ?? rows.map(withParams)
+    }
+
+    private func withParams(_ body: Json) -> Json {
+        body.merging(params) { own, _ in own }
+    }
+
+    /// The row in an answer, which may be inside `rootProperty` or `itemsField`.
+    private func answer(_ table: Table, _ json: Any?) -> Json? {
+        guard let json = json as? Json, json[table.idField] == nil else { return json as? Json }
+        return table.wrappers.lazy.compactMap { json[$0] as? Json }.first ?? json
     }
 
     /// Records that the server has the revision in `entry`.
@@ -311,7 +337,7 @@ final class HttpSyncEngine {
     private func takeServerRow(_ table: Table, _ entry: Row) throws {
         let id = remoteId(entry)
         let response = try send("GET", url(table, id))
-        guard response.ok, var json = response.json as? Json else {
+        guard response.ok, var json = answer(table, response.json) else {
             return try fail(entry, response.ok ? "Not a JSON object." : response.problem)
         }
         json[table.idField] = id
@@ -837,10 +863,12 @@ private struct Table {
         let nextField: String?
     }
 
-    let name, quoted, path, key, idField, updateMethod: String
+    let name, quoted, path, key, idField, createMethod, updateMethod: String
     let serverIds, push, pull, deleteAfterUpload, deleteMissing: Bool
     let batch: Int
-    let itemsField, deletedField: String?
+    let itemsField, rootProperty, deletedField: String?
+    /// Fields that an answer may have its rows in.
+    var wrappers: [String] { [rootProperty, itemsField].compactMap { $0 } }
     let query: [String: Any]
     let paging: Paging?
     let since: (param: String, field: String)?
@@ -854,6 +882,7 @@ private struct Table {
         path = text("path")
         key = HttpSyncEngine.quote(text("key"))
         idField = text("idField")
+        createMethod = text("createMethod")
         updateMethod = text("updateMethod")
         serverIds = flag("serverIds")
         push = flag("push")
@@ -862,6 +891,7 @@ private struct Table {
         deleteMissing = flag("deleteMissing")
         batch = json["batch"] as? Int ?? 1
         itemsField = json["itemsField"] as? String
+        rootProperty = json["rootProperty"] as? String
         deletedField = json["deletedField"] as? String
         query = json["query"] as? Json ?? [:]
         paging = (json["paging"] as? Json).map {

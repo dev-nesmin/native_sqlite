@@ -26,6 +26,12 @@ abstract class TagSchema {
   // Column names
   static const String ID = 'id';
   static const String LABEL = 'label_text';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {},
+  );
 }
 
 Tag _TagFromMap(Map<String, Object?> map) {

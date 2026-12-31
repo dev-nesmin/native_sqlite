@@ -26,6 +26,12 @@ abstract class StyledItemSchema {
   static const String TEXT_COLOR = 'text_color';
   static const String TAGS = 'tags';
   static const String CREATED_AT = 'created_at';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {'tags': 'json', 'created_at': 'dateTime'},
+  );
 }
 
 StyledItem _StyledItemFromMap(Map<String, Object?> map) {

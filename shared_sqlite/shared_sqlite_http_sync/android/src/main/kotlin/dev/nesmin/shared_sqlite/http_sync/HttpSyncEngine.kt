@@ -165,13 +165,13 @@ internal class HttpSyncEngine(
 
     /** Returns false if the rows should be tried one by one. */
     private fun createMany(table: JSONObject, rows: List<Pair<Row, JSONObject>>): Boolean {
-        val array = JSONArray(rows.map { it.second })
         val key = rows.first().first["change_id"] as String
-        val response = send("POST", url(table), array.toString(), key)
+        val response = send(table.getString("createMethod"), url(table), payload(table, rows.map { it.second }), key)
         if (!response.ok) return false
         val json = response.json
-        val answers = json as? JSONArray
-            ?: (json as? JSONObject)?.optJSONArray(table.optString("itemsField"))
+        val answers = json as? JSONArray ?: WRAPPERS.firstNotNullOfOrNull {
+            if (table.isNull(it)) null else (json as? JSONObject)?.optJSONArray(table.getString(it))
+        }
         val matches = answers?.length() == rows.size
         if (table.serverIds && !matches && !table.getBoolean("deleteAfterUpload")) {
             for ((row, _) in rows) fail(row, "The batch answer does not list the created rows.")
@@ -184,9 +184,12 @@ internal class HttpSyncEngine(
     }
 
     private fun create(table: JSONObject, entry: Row, body: JSONObject) {
-        val response = send("POST", url(table), body.toString(), entry["change_id"] as String)
+        val method = table.getString("createMethod")
+        val hasAddress = method != "POST" && !table.serverIds
+        val address = if (hasAddress) url(table, remoteId(entry)) else url(table)
+        val response = send(method, address, payload(table, body), entry["change_id"] as String)
         if (response.ok) {
-            settle(table, entry, response.json as? JSONObject)
+            settle(table, entry, answer(table, response.json))
         } else if (response.isConflict && !table.serverIds) {
             // The server has this id already.
             transaction {
@@ -205,9 +208,9 @@ internal class HttpSyncEngine(
     private fun pushUpdate(table: JSONObject, entry: Row): Boolean {
         val body = body(table, entry) ?: return false
         val method = table.getString("updateMethod")
-        val response = send(method, url(table, remoteId(entry)), body.toString())
+        val response = send(method, url(table, remoteId(entry)), payload(table, body))
         if (response.ok) {
-            settle(table, entry, response.json as? JSONObject)
+            settle(table, entry, answer(table, response.json))
         } else if (response.isConflict && keepServer) {
             takeServerRow(table, entry)
         } else {
@@ -241,6 +244,36 @@ internal class HttpSyncEngine(
             }
         }
         return true
+    }
+
+    /** The request body for one row. */
+    private fun payload(table: JSONObject, row: JSONObject): String =
+        if (table.isNull("rootProperty")) {
+            withParams(row).toString()
+        } else {
+            withParams(JSONObject().put(table.getString("rootProperty"), row)).toString()
+        }
+
+    /** The request body for several rows. */
+    private fun payload(table: JSONObject, rows: List<JSONObject>): String =
+        if (table.isNull("rootProperty")) {
+            JSONArray(rows.map(::withParams)).toString()
+        } else {
+            withParams(JSONObject().put(table.getString("rootProperty"), JSONArray(rows))).toString()
+        }
+
+    private fun withParams(body: JSONObject): JSONObject {
+        val params = plan.getJSONObject("params")
+        for (key in params.keys()) if (!body.has(key)) body.put(key, params.get(key))
+        return body
+    }
+
+    /** The row in an answer, which may be inside `rootProperty` or `itemsField`. */
+    private fun answer(table: JSONObject, json: Any?): JSONObject? {
+        if (json !is JSONObject || json.has(table.getString("idField"))) return json as? JSONObject
+        return WRAPPERS.firstNotNullOfOrNull {
+            if (table.isNull(it)) null else json.optJSONObject(table.getString(it))
+        } ?: json
     }
 
     /** Records that the server has the revision in [entry]. */
@@ -284,7 +317,7 @@ internal class HttpSyncEngine(
     private fun takeServerRow(table: JSONObject, entry: Row) {
         val id = remoteId(entry)
         val response = send("GET", url(table, id))
-        val json = response.json as? JSONObject
+        val json = answer(table, response.json)
         if (!response.ok || json == null) {
             fail(entry, if (response.ok) "Not a JSON object." else response.problem)
             return
@@ -738,6 +771,7 @@ internal class HttpSyncEngine(
     companion object {
         private const val ROWS = "_http_sync_rows"
         private const val META = "_http_sync_meta"
+        private val WRAPPERS = listOf("rootProperty", "itemsField")
         private const val NEW_ID = "lower(hex(randomblob(16)))"
         private val ZONE = Regex("(Z|[+-]\\d\\d:?\\d\\d)$", RegexOption.IGNORE_CASE)
         private val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")

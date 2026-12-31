@@ -24,6 +24,12 @@ abstract class CategorySchema {
   static const String NAME = 'name';
   static const String DESCRIPTION = 'description';
   static const String CREATED_AT = 'created_at';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {'created_at': 'dateTime'},
+  );
 }
 
 Category _CategoryFromMap(Map<String, Object?> map) {

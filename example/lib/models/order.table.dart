@@ -35,6 +35,16 @@ abstract class OrderSchema {
   static const String CREATED_AT = 'created_at';
   static const String UPDATED_AT = 'updated_at';
   static const String DELIVERED_AT = 'delivered_at';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {
+      'created_at': 'dateTime',
+      'updated_at': 'dateTime',
+      'delivered_at': 'dateTime',
+    },
+  );
 }
 
 Order _OrderFromMap(Map<String, Object?> map) {

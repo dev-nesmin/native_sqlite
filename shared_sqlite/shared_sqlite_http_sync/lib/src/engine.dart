@@ -167,17 +167,21 @@ final class SyncEngine {
   /// Returns false if the rows should be tried one by one.
   Future<bool> _createMany(_Json table, List<(_Json, _Json)> rows) async {
     final response = await _send(
-      'POST',
+      table['createMethod']! as String,
       _url(table),
-      body: [for (final (_, body) in rows) body],
+      body: _payload(table, [for (final (_, body) in rows) body]),
       key: rows.first.$1['change_id']! as String,
     );
     if (!response.ok) return false;
     final json = response.json;
     final answers = switch (json) {
       final List<Object?> list => list,
-      final Map<String, Object?> map when map[table['itemsField']] is List =>
-        map[table['itemsField']]! as List<Object?>,
+      final _Json map =>
+        [
+              map[table['rootProperty']],
+              map[table['itemsField']],
+            ].whereType<List<Object?>>().firstOrNull ??
+            const <Object?>[],
       _ => const <Object?>[],
     };
     final matches = answers.length == rows.length;
@@ -197,15 +201,16 @@ final class SyncEngine {
   }
 
   Future<void> _create(_Json table, _Json entry, _Json body) async {
+    final method = table['createMethod']! as String;
+    final hasAddress = method != 'POST' && !_is(table, 'serverIds');
     final response = await _send(
-      'POST',
-      _url(table),
-      body: body,
+      method,
+      hasAddress ? _url(table, id: _remoteId(entry)) : _url(table),
+      body: _payload(table, body),
       key: entry['change_id']! as String,
     );
     if (response.ok) {
-      final json = response.json;
-      await _settle(table, entry, json is _Json ? json : null);
+      await _settle(table, entry, _answer(table, response.json));
     } else if (response.isConflict && !_is(table, 'serverIds')) {
       // The server has this id already.
       await _db.execute(
@@ -225,11 +230,10 @@ final class SyncEngine {
     final response = await _send(
       table['updateMethod']! as String,
       _url(table, id: _remoteId(entry)),
-      body: body,
+      body: _payload(table, body),
     );
     if (response.ok) {
-      final json = response.json;
-      await _settle(table, entry, json is _Json ? json : null);
+      await _settle(table, entry, _answer(table, response.json));
     } else if (response.isConflict && _is(_plan, 'keepServer')) {
       await _takeServerRow(table, entry);
     } else {
@@ -267,6 +271,30 @@ final class SyncEngine {
       }
     });
     return true;
+  }
+
+  /// The request body for one row or a list of them.
+  Object _payload(_Json table, Object rows) {
+    final params = _plan['params']! as _Json;
+    if (table['rootProperty'] case final String root) {
+      return {...params, root: rows};
+    }
+    return rows is List<_Json>
+        ? [
+            for (final row in rows) {...params, ...row},
+          ]
+        : {...params, ...rows as _Json};
+  }
+
+  /// The row in an answer, which may be inside `rootProperty` or `itemsField`.
+  _Json? _answer(_Json table, Object? json) {
+    if (json is! _Json || json.containsKey(table['idField'])) {
+      return json is _Json ? json : null;
+    }
+    for (final field in [table['rootProperty'], table['itemsField']]) {
+      if (json[field] case final _Json row) return row;
+    }
+    return json;
   }
 
   /// Records that the server has the revision in [entry].
@@ -320,8 +348,8 @@ final class SyncEngine {
   Future<void> _takeServerRow(_Json table, _Json entry) async {
     final id = _remoteId(entry);
     final response = await _send('GET', _url(table, id: id));
-    final json = response.json;
-    if (!response.ok || json is! _Json) {
+    final json = _answer(table, response.json);
+    if (!response.ok || json == null) {
       await _fail(entry, response.ok ? 'Not a JSON object.' : response.problem);
       return;
     }

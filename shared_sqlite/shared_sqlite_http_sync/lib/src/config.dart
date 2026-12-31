@@ -39,9 +39,14 @@ enum SyncConflict {
 
 /// How a column's value is written in JSON.
 enum SyncType {
-  /// Chosen from the declared column type: `BLOB` is base64, `BOOLEAN` is
-  /// true/false, and everything else is sent as stored.
+  /// Chosen from the generated model with [SyncTable.of], and otherwise from
+  /// the declared column type: `BLOB` is base64, `BOOLEAN` is true/false, and
+  /// everything else is sent as stored.
   auto,
+
+  /// Sent as it is in the database, whatever the model or column type says.
+  /// `BLOB` is still base64.
+  stored,
 
   /// An integer column holding 0 or 1, sent as true/false.
   boolean,
@@ -133,17 +138,23 @@ final class SyncSince {
   final String field;
 }
 
+/// The `sync` constant of a generated schema class: the table's name and the
+/// [SyncType] names of its columns.
+typedef SyncSchema = ({String table, Map<String, String> types});
+
 /// One table and the REST resource it belongs to.
 final class SyncTable {
-  /// Syncs the table [name].
+  /// Syncs the table [name], such as `VisitSchema.tableName` or a plain string.
   const SyncTable(
-    this.name, {
+    String name, {
     this.path,
     this.direction = SyncDirection.both,
     this.ids = SyncIds.shared,
     this.idField = 'id',
     this.columns = const {},
+    this.createMethod = 'POST',
     this.updateMethod = 'PUT',
+    this.rootProperty,
     this.batchSize = 1,
     this.deleteAfterUpload = false,
     this.uploadExisting = true,
@@ -153,10 +164,43 @@ final class SyncTable {
     this.since,
     this.deletedField,
     this.deleteMissing = false,
-  });
+  }) : _name = name,
+       _schema = null;
+
+  /// Syncs the table of a generated model: `SyncTable.of(VisitSchema.sync)`.
+  ///
+  /// `bool`, `DateTime` and `@JsonField` columns are converted automatically.
+  /// List only what differs in [columns].
+  const SyncTable.of(
+    SyncSchema schema, {
+    this.path,
+    this.direction = SyncDirection.both,
+    this.ids = SyncIds.shared,
+    this.idField = 'id',
+    this.columns = const {},
+    this.createMethod = 'POST',
+    this.updateMethod = 'PUT',
+    this.rootProperty,
+    this.batchSize = 1,
+    this.deleteAfterUpload = false,
+    this.uploadExisting = true,
+    this.itemsField,
+    this.query = const {},
+    this.paging,
+    this.since,
+    this.deletedField,
+    this.deleteMissing = false,
+  }) : _name = null,
+       _schema = schema;
+
+  final String? _name;
+  final SyncSchema? _schema;
 
   /// The table's name in the database.
-  final String name;
+  String get name => _schema?.table ?? _name!;
+
+  /// The [SyncType] names of the generated model's columns.
+  Map<String, String> get types => _schema?.types ?? const {};
 
   /// The resource's path below [HttpSyncConfig.baseUrl]; [name] by default.
   final String? path;
@@ -174,8 +218,18 @@ final class SyncTable {
   /// name.
   final Map<String, SyncColumn> columns;
 
-  /// `PUT`, `PATCH` or `POST`. All synced columns are sent either way.
+  /// How new rows are sent: `POST`, `PUT` or `PATCH`.
+  ///
+  /// With `PUT` or `PATCH` and [SyncIds.shared], a single row goes to its own
+  /// address, such as `/visits/{id}`. Everything else goes to [path].
+  final String createMethod;
+
+  /// How changed rows are sent: `PUT`, `PATCH` or `POST`. All synced columns are sent either way.
   final String updateMethod;
+
+  /// Puts sent rows inside this field: `{"visit": {...}}`, or
+  /// `{"visit": [...]}` for a batch. Answers may be wrapped the same way.
+  final String? rootProperty;
 
   /// Sends up to this many new rows as one JSON array. The endpoint must then
   /// accept an array and, with [SyncIds.server], answer with one in the same
@@ -257,6 +311,7 @@ final class HttpSyncConfig {
     required this.baseUrl,
     required this.tables,
     this.headers = const {},
+    this.params = const {},
     this.auth,
     this.conflict = SyncConflict.keepLocal,
     this.autoSync = true,
@@ -276,6 +331,10 @@ final class HttpSyncConfig {
 
   /// Sent with every request except token refreshes.
   final Map<String, String> headers;
+
+  /// Added to the JSON body of every row sent, or next to
+  /// [SyncTable.rootProperty] if that is set. A column of the same name wins.
+  final Map<String, Object?> params;
 
   /// Tokens to sign requests with.
   final SyncAuth? auth;

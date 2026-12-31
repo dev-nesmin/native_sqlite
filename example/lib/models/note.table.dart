@@ -22,6 +22,12 @@ abstract class NoteSchema {
   // Column names
   static const String ID = 'id';
   static const String BODY = 'body';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {},
+  );
 }
 
 Note _NoteFromMap(Map<String, Object?> map) {

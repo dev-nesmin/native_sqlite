@@ -78,6 +78,7 @@ Future<Map<String, Object?>> install(
       'foreignKeys': database.config.enableForeignKeys,
       'baseUrl': config.baseUrl.replaceFirst(RegExp(r'/+$'), ''),
       'headers': config.headers,
+      'params': config.params,
       'auth': switch (config.auth) {
         null => null,
         final auth => {
@@ -157,14 +158,23 @@ Future<Map<String, Object?>> _table(
   }
   if (table.batchSize < 1) fail('batchSize must be at least 1.');
   if ((table.paging?.size ?? 1) < 1) fail('the page size must be at least 1.');
-  if (!const {'PUT', 'PATCH', 'POST'}.contains(table.updateMethod)) {
-    fail('updateMethod must be PUT, PATCH or POST.');
+  const methods = {'POST', 'PUT', 'PATCH'};
+  if (!methods.contains(table.createMethod) ||
+      !methods.contains(table.updateMethod)) {
+    fail('createMethod and updateMethod must be POST, PUT or PATCH.');
   }
+  if (table.rootProperty?.isEmpty ?? false) fail('rootProperty is empty.');
   final columnNames = {for (final column in info) column['name']! as String};
   for (final name in table.columns.keys) {
     if (!columnNames.contains(name)) fail("it has no column '$name'.");
     if (name == key) fail("use idField to rename the primary key '$name'.");
   }
+  final modelTypes = {
+    for (final MapEntry(key: name, value: type) in table.types.entries)
+      name:
+          SyncType.values.asNameMap()[type] ??
+          fail("unknown type '$type'. Update shared_sqlite_http_sync."),
+  };
 
   final serverTables = {
     for (final other in config.tables)
@@ -185,7 +195,9 @@ Future<Map<String, Object?>> _table(
     'serverIds': table.ids == SyncIds.server,
     'push': table.direction.sends,
     'pull': table.direction.fetches,
+    'createMethod': table.createMethod,
     'updateMethod': table.updateMethod,
+    'rootProperty': table.rootProperty,
     'batch': table.batchSize,
     'deleteAfterUpload': table.deleteAfterUpload,
     'itemsField': table.itemsField,
@@ -214,10 +226,11 @@ Future<Map<String, Object?>> _table(
           {
             'name': column['name'],
             'field': table.columns[column['name']]?.field ?? column['name'],
-            'type': _type(
-              table.columns[column['name']]?.type ?? SyncType.auto,
-              column['type'] as String? ?? '',
-            ),
+            'type': _type(switch (table.columns[column['name']]?.type) {
+              null ||
+              SyncType.auto => modelTypes[column['name']] ?? SyncType.auto,
+              final type => type,
+            }, column['type'] as String? ?? ''),
             'parent': references[column['name']],
           },
     ],
@@ -228,6 +241,7 @@ String _type(SyncType type, String declared) => switch (type) {
   SyncType.boolean => 'bool',
   SyncType.dateTime => 'date',
   SyncType.json => 'json',
+  SyncType.stored => declared.toUpperCase() == 'BLOB' ? 'blob' : 'any',
   SyncType.auto => switch (declared.toUpperCase()) {
     'BLOB' => 'blob',
     'BOOLEAN' || 'BOOL' => 'bool',

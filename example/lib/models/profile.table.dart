@@ -29,6 +29,18 @@ abstract class ProfileSchema {
   static const String ADDRESS = 'address';
   static const String ADDRESSES = 'addresses';
   static const String METADATA = 'metadata';
+
+  /// Describes this table to `shared_sqlite_http_sync`.
+  static const ({String table, Map<String, String> types}) sync = (
+    table: tableName,
+    types: {
+      'settings': 'json',
+      'tags': 'json',
+      'address': 'json',
+      'addresses': 'json',
+      'metadata': 'json',
+    },
+  );
 }
 
 Profile _ProfileFromMap(Map<String, Object?> map) {
