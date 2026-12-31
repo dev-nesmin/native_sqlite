@@ -61,7 +61,7 @@ melos:
 
     test:generator:
       run: bash tool/test_generator.sh
-      description: Run the generator suite with its direct test runner
+      description: Run the generator suite
 
     test:all:
       description: Run every Flutter and generator test suite

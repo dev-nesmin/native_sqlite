@@ -1022,6 +1022,24 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Waits for work that runs without drawing frames, such as a query, which
+    /// `pumpAndSettle` doesn't wait for.
+    Future<void> waitUntil(
+      WidgetTester tester,
+      FutureOr<bool> Function() condition,
+    ) async {
+      final timeout = Stopwatch()..start();
+      while (!await condition()) {
+        if (timeout.elapsed > const Duration(seconds: 15)) {
+          fail('The expected result did not appear.');
+        }
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    bool isShown(Finder finder) => finder.evaluate().isNotEmpty;
+
     testWidgets('raw API tour completes every operation and error check', (
       tester,
     ) async {
@@ -1054,7 +1072,8 @@ void main() {
       await tester.tap(find.text('New Order'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      final process = find.widgetWithText(TextButton, 'Processing');
+      await waitUntil(tester, () => isShown(process));
 
       final orders = await OrderRepository(database).findAll();
       expect(orders, hasLength(1));
@@ -1066,8 +1085,9 @@ void main() {
         4,
       );
 
-      await tester.tap(find.widgetWithText(TextButton, 'Processing'));
-      await tester.pumpAndSettle();
+      await tester.tap(process);
+      final ship = find.widgetWithText(TextButton, 'Shipped');
+      await waitUntil(tester, () => isShown(ship));
       expect(
         (await OrderRepository(database).findById(orders.single.id!))?.status,
         OrderStatus.processing,
@@ -1076,8 +1096,10 @@ void main() {
       await tester.tap(find.byTooltip('Delete'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await tester.pumpAndSettle();
-      expect(await OrderRepository(database).count(), 0);
+      await waitUntil(
+        tester,
+        () async => await OrderRepository(database).count() == 0,
+      );
     });
 
     testWidgets('CRUD screen creates, edits, and deletes a user', (
@@ -1101,18 +1123,22 @@ void main() {
       await tester.enterText(find.byType(TextFormField).at(0), name);
       await tester.enterText(find.byType(TextFormField).at(1), email);
       await tester.tap(find.text('Add'));
-      await tester.pumpAndSettle();
 
       final users = UserRepository(database);
-      final created = (await UserQueryBuilder(database)
-          .emailEqualTo(email)
-          .findFirst())!;
+      User? added;
+      await waitUntil(tester, () async {
+        added = await UserQueryBuilder(database)
+            .emailEqualTo(email)
+            .findFirst();
+        return added != null;
+      });
+      final created = added!;
       expect(created.name, name);
 
       await tester.enterText(find.byType(TextField).first, name);
       await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pumpAndSettle();
       final createdRow = find.widgetWithText(ListTile, name);
+      await waitUntil(tester, () => isShown(createdRow));
       expect(createdRow, findsOneWidget);
       await tester.tap(
         find.descendant(
@@ -1127,13 +1153,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).at(0), edited);
       await tester.tap(find.text('Update'));
-      await tester.pumpAndSettle();
-      expect((await users.findById(created.id!))?.name, edited);
+      await waitUntil(
+        tester,
+        () async => (await users.findById(created.id!))?.name == edited,
+      );
 
       await tester.enterText(find.byType(TextField).first, edited);
       await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pumpAndSettle();
       final editedRow = find.widgetWithText(ListTile, edited);
+      await waitUntil(tester, () => isShown(editedRow));
       expect(editedRow, findsOneWidget);
       await tester.tap(
         find.descendant(
@@ -1147,8 +1175,10 @@ void main() {
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-      await tester.pumpAndSettle();
-      expect(await users.findById(created.id!), isNull);
+      await waitUntil(
+        tester,
+        () async => await users.findById(created.id!) == null,
+      );
     });
 
     testWidgets('advanced SQL demos complete successfully', (tester) async {
