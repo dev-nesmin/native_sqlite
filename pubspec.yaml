@@ -16,6 +16,15 @@ workspace:
   - shared_sqlite_inspector
   - example
 
+# The plugin uses the system's SQLite on phones, see the README.
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        android: system
+        ios: system
+        default: sqlite3
+
 dev_dependencies:
   crypto: ^3.0.6
   melos: ^8.11.1

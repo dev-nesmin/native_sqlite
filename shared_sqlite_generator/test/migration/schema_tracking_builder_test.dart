@@ -76,7 +76,7 @@ $source
 
   Database createAt(int version) {
     final db = sqlite3.openInMemory();
-    addTearDown(db.dispose);
+    addTearDown(db.close);
     for (final table in MigrationSteps.tablesOf(
       jsonEncode(readSnapshot(version)),
     )) {

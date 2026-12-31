@@ -3,18 +3,21 @@ import 'dart:typed_data';
 
 import 'package:sqlite3/common.dart';
 
-/// Reports storage failures that `IndexedDbFileSystem` leaves unhandled.
+/// Reports storage failures of an `IndexedDbFileSystem` and stops after one.
 ///
-/// SQLite writes synchronously, while the wrapped file system stores each write
-/// later and drops the resulting futures. Its `flush()` waits for them but
-/// succeeds even if one failed. This wrapper runs every write in its own error
-/// zone, so [flush] can throw the first failure.
+/// SQLite writes synchronously, while the wrapped file system collects writes
+/// and stores them in [flush]. It also continues after a failure, so later
+/// writes would be stored without the failed ones.
 ///
 /// A failure is permanent for this instance: the in-memory files are then ahead
 /// of the stored ones, and storing only later writes could corrupt a database.
 final class PersistentFileSystem extends VirtualFileSystem {
-  /// Wraps [_inner], whose pending writes are awaited by [_flushInner].
+  /// Wraps [_inner], whose collected writes are stored by [_flushInner].
+  ///
+  /// [_inner] must not store writes on its own (`writeAutomatically: false`).
   PersistentFileSystem(this._inner, this._flushInner) : super(_inner.name) {
+    // Failures of a batch that the wrapped file system starts by itself, after
+    // an earlier one completes, reach nobody but the zone.
     _zone = Zone.current.fork(
       specification: ZoneSpecification(
         handleUncaughtError: (_, _, _, error, stackTrace) {
@@ -31,7 +34,7 @@ final class PersistentFileSystem extends VirtualFileSystem {
 
   /// Completes once all earlier writes are stored, or throws if any failed.
   Future<void> flush() async {
-    await _zone.run(_flushInner);
+    await _zone.run(_store);
     if (_failure case (final error, final stackTrace)) {
       Error.throwWithStackTrace(
         StateError(
@@ -40,6 +43,20 @@ final class PersistentFileSystem extends VirtualFileSystem {
         ),
         stackTrace,
       );
+    }
+  }
+
+  /// Stores all writes collected so far, recording a failure in [_failure].
+  ///
+  /// While a batch is being stored, the wrapped flush only waits for that one
+  /// and then starts the next, so a second flush covers the remaining writes.
+  /// Errors are caught here because they can't leave the error zone.
+  Future<void> _store() async {
+    try {
+      await _flushInner();
+      await _flushInner();
+    } catch (error, stackTrace) {
+      _failure ??= (error, stackTrace);
     }
   }
 
@@ -80,7 +97,7 @@ final class PersistentFileSystem extends VirtualFileSystem {
   DateTime xCurrentTime() => _inner.xCurrentTime();
 }
 
-final class _PersistentFile implements VirtualFileSystemFile {
+final class _PersistentFile implements VirtualFileSystemFileV1 {
   _PersistentFile(this._fileSystem, this._inner);
 
   final PersistentFileSystem _fileSystem;
@@ -117,4 +134,16 @@ final class _PersistentFile implements VirtualFileSystemFile {
 
   @override
   int get xDeviceCharacteristics => _inner.xDeviceCharacteristics;
+
+  @override
+  int get xSectorSize => switch (_inner) {
+    final VirtualFileSystemFileV1 file => file.xSectorSize,
+    _ => 4096,
+  };
+
+  @override
+  int xFileControl(SqliteFileControl op, int ptr) => switch (_inner) {
+    final VirtualFileSystemFileV1 file => file.xFileControl(op, ptr),
+    _ => SqlError.SQLITE_NOTFOUND,
+  };
 }

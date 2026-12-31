@@ -36,7 +36,7 @@ project, add that directory to the Runner target as a synchronized folder.
 ## WebAssembly
 
 The web build loads `web/sqlite3.wasm`. The committed binary is the official
-sqlite3 2.9.4 release asset and must match the version resolved in the root
+sqlite3 3.9.5 release asset and must match the version resolved in the root
 lockfile. Verify it from the repository root:
 
 ```sh

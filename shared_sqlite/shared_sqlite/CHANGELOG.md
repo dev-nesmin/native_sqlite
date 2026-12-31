@@ -1,3 +1,12 @@
+## 0.2.0
+
+- **Breaking:** require `sqlite3` 3.9.2 or newer. Web apps must replace `web/sqlite3.wasm` with the file that matches the `sqlite3` version in their `pubspec.lock`.
+- **Breaking:** Windows and Linux apps now include SQLite. A `sqlite3.dll` next to the executable and `open.overrideFor` are no longer used; choose another library with the `sqlite3` build options.
+- **Breaking:** on Windows, Linux and in host tests, text in SQL needs single quotes; `"active"` is no longer accepted as text.
+- Linux users no longer need to install SQLite.
+- The README shows how to leave the unused SQLite copy out of Android and iOS apps.
+- New logo.
+
 ## 0.1.0
 
 - Add database handles with parameterized SQL, CRUD, interactive transactions, and batch operations.

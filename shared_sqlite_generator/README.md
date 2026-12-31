@@ -13,7 +13,7 @@ The `build_runner` code generator for the `shared_sqlite` plugin. Processes `@Db
 
 ```yaml
 dev_dependencies:
-  shared_sqlite_generator: ^0.1.0
+  shared_sqlite_generator: ^0.2.0
   build_runner: ^2.4.0
 ```
 

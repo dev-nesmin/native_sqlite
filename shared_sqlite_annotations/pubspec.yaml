@@ -1,6 +1,6 @@
 name: shared_sqlite_annotations
 description: "Annotations for shared_sqlite models, columns, indexes, foreign keys, enums, converters, and generated database repositories."
-version: 0.1.0
+version: 0.2.0
 homepage: https://nesmin.dev
 repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite_annotations
 issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues

@@ -91,7 +91,7 @@ void main() {
         1,
       );
       final db = sqlite3.openInMemory();
-      addTearDown(db.dispose);
+      addTearDown(db.close);
 
       db.execute(SchemaSql.createTable(reserved));
       db.execute('INSERT INTO "order" ("group") VALUES (?)', ['ready']);

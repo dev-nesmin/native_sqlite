@@ -15,7 +15,10 @@ void main() {
   late PersistentFileSystem storage;
 
   Future<void> open() async {
-    indexedDb = await IndexedDbFileSystem.open(dbName: dbName);
+    indexedDb = await IndexedDbFileSystem.open(
+      dbName: dbName,
+      writeAutomatically: false,
+    );
     storage = PersistentFileSystem(indexedDb, indexedDb.flush);
   }
 

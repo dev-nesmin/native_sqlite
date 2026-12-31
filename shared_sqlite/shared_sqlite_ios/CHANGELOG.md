@@ -1,3 +1,7 @@
+## 0.2.0
+
+- Update to shared_sqlite 0.2.0.
+
 ## 0.1.0
 
 - Add the iOS system SQLite backend with Swift and Flutter sharing the same connection.

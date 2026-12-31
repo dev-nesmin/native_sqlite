@@ -110,7 +110,7 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
       _references[config.name] = 1;
       return _path(config.name, directory: config.directory);
     } catch (_) {
-      database?.dispose();
+      database?.close();
       rethrow;
     }
   }
@@ -407,7 +407,7 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
   /// Closes all test databases and removes an automatically-created temp dir.
   void dispose() {
     for (final database in _databases.values) {
-      database.dispose();
+      database.close();
     }
     _databases.clear();
     _configs.clear();
@@ -432,7 +432,7 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
   }
 
   void _close(String name) {
-    _databases.remove(name)?.dispose();
+    _databases.remove(name)?.close();
     _configs.remove(name);
     _references.remove(name);
     _activeTransactions.remove(name);
@@ -544,7 +544,7 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
       try {
         statement.execute(arguments);
       } finally {
-        statement.dispose();
+        statement.close();
       }
     } on SqliteException catch (error) {
       throw _mapException(error, sql);
@@ -561,7 +561,7 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
       try {
         return statement.select(arguments);
       } finally {
-        statement.dispose();
+        statement.close();
       }
     } on SqliteException catch (error) {
       throw _mapException(error, sql);

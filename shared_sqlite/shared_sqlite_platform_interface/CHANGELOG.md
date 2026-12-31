@@ -1,3 +1,7 @@
+## 0.2.0
+
+- Update to shared_sqlite 0.2.0.
+
 ## 0.1.0
 
 - Define the shared database configuration, query result, and error contracts.

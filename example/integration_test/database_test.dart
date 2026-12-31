@@ -942,8 +942,7 @@ void main() {
       );
       expect(stored.rows.single.single, '6265666F7265006166746572');
       expect(result.rows.single[0], Uint8List(0));
-      // On the web, package:sqlite3 reads text up to the first NUL.
-      expect(result.rows.single[1], kIsWeb ? 'before' : 'before\u0000after');
+      expect(result.rows.single[1], 'before\u0000after');
     });
 
     test(

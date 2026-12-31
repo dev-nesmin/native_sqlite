@@ -33,17 +33,16 @@ passing. Read and write from either side.
 | Generated native helpers | Kotlin | Swift | – | – |
 
 Requires Flutter 3.50.4 / Dart 3.14.4 or newer. Android builds need Java 17.
-macOS is not supported. Linux users need the system SQLite library that provides
-`libsqlite3.so`, such as `libsqlite3-dev` on Debian and Ubuntu.
+macOS is not supported.
 
 ## Installation
 
 ```yaml
 dependencies:
-  shared_sqlite: ^0.1.0
+  shared_sqlite: ^0.2.0
 
 dev_dependencies:
-  shared_sqlite_generator: ^0.1.0
+  shared_sqlite_generator: ^0.2.0
   build_runner: ^2.17.2
 ```
 
@@ -57,6 +56,26 @@ defaultConfig {
 
 The generator is optional; leave out the dev dependencies if you only write
 SQL. Web apps need one more step, see [Web](#web).
+
+### Keep phone apps small
+
+Windows, Linux and tests use [`sqlite3`](https://pub.dev/packages/sqlite3),
+which adds its own copy of SQLite to every build, including Android and iOS.
+This plugin doesn't use that copy on phones. To leave it out, add this to your
+app's `pubspec.yaml`, or to the root one in a pub workspace:
+
+```yaml
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        android: system
+        ios: system
+        default: sqlite3
+```
+
+Skip this if another package in your app, such as `drift`, uses `sqlite3` on
+phones.
 
 ## Quick start with generated code
 
@@ -512,12 +531,7 @@ Download the `sqlite3.wasm` that matches the `sqlite3` version in your
 put it in your app's `web/` directory. Data is stored in IndexedDB.
 
 If the browser rejects a write, the call throws and later writes keep failing
-until the page is reloaded, which returns to the last saved data. A browser that
-cancels a write only after accepting it, which can happen when storage is full,
-isn't detected.
-
-Text is stored in full, but reading it back on the web stops at the first NUL
-character (`\u0000`). Store such values as a `Uint8List`.
+until the page is reloaded, which returns to the last saved data.
 
 **Use one tab per database.** Each tab keeps its own copy in memory, so two
 tabs writing to the same database can overwrite each other's changes.
@@ -529,10 +543,13 @@ Databases are stored in a folder named after your app's executable:
 `<executable>/shared_sqlite` under `$XDG_DATA_HOME` (or `$HOME/.local/share`)
 on Linux. Renaming the executable therefore changes the folder.
 
-On Windows, the plugin loads `sqlite3.dll` from the folder of your executable.
-If you don't bundle one, it uses the `winsqlite3.dll` that ships with Windows.
-To load another library, call `open.overrideFor` from
-`package:sqlite3/open.dart` before opening a database.
+SQLite is included in your app; users don't have to install it. The first build
+downloads it from the `sqlite3` package's GitHub releases and verifies its
+checksum. To use another library, see the
+[`sqlite3` build options](https://github.com/simolus3/sqlite3.dart/blob/main/sqlite3/doc/hook.md).
+
+This SQLite only accepts single quotes around text: write `'active'`, not
+`"active"`.
 
 ## Testing your app
 

@@ -1,5 +1,5 @@
 3.14.4 dart
-099cc9341a7f6b3984739942d3295620bd3e1260 pubspec.lock
+028bf90554e613258980ff6a13eec9f482bf8152 pubspec.lock
 03f4688fa91ed850e64aaa0548184f871108b3f1 shared_sqlite/shared_sqlite/lib/inspector_protocol.dart
 ffc0b529369134ff77ff55e0fd61c6fbd48ce5f9 shared_sqlite_inspector/lib/connect_client.dart
 7a24e63b484edc965e78ee5ee5c96b20d74d2883 shared_sqlite_inspector/lib/devtools_transport.dart

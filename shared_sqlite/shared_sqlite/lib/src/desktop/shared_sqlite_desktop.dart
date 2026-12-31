@@ -1,9 +1,7 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_sqlite_platform_interface/shared_sqlite_platform_interface.dart';
-import 'package:sqlite3/open.dart' as sqlite3;
 
 import '../testing/shared_sqlite_ffi.dart';
 
@@ -59,39 +57,8 @@ final class SharedSqliteDesktop extends SharedSqliteFfi {
       .last
       .replaceFirst(RegExp(r'\.exe$', caseSensitive: false), '');
 
-  /// Absolute path of the SQLite library to load on Windows: a `sqlite3.dll`
-  /// next to [executable], otherwise the copy that ships with Windows.
-  ///
-  /// `package:sqlite3` asks for `sqlite3.dll` by name only, which lets Windows
-  /// load it from the working directory or `PATH`.
-  @visibleForTesting
-  static String windowsLibraryPath({
-    required String executable,
-    required String systemRoot,
-    required bool Function(String path) exists,
-  }) {
-    final directory = executable.substring(0, executable.lastIndexOf(r'\'));
-    final bundled = '$directory\\sqlite3.dll';
-    return exists(bundled) ? bundled : '$systemRoot\\System32\\winsqlite3.dll';
-  }
-
-  static DynamicLibrary _openWindowsLibrary() => DynamicLibrary.open(
-    windowsLibraryPath(
-      executable: Platform.resolvedExecutable,
-      systemRoot: Platform.environment['SystemRoot'] ?? r'C:\Windows',
-      exists: (path) => File(path).existsSync(),
-    ),
-  );
-
   /// Registers this Dart-only desktop implementation with Flutter.
-  ///
-  /// This runs before `main`, so an app can still choose its own library with
-  /// `open.overrideFor` from `package:sqlite3/open.dart`.
   static void registerWith() {
-    sqlite3.open.overrideFor(
-      sqlite3.OperatingSystem.windows,
-      _openWindowsLibrary,
-    );
     SharedSqlitePlatform.instance = SharedSqliteDesktop();
   }
 }

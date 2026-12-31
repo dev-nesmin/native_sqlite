@@ -5,7 +5,6 @@ import 'package:shared_sqlite/desktop.dart';
 import 'package:shared_sqlite/shared_sqlite.dart' hide SharedSqliteDesktop;
 import 'package:shared_sqlite_platform_interface/shared_sqlite_platform_interface.dart'
     show SharedSqlitePlatform;
-import 'package:sqlite3/open.dart';
 
 void main() {
   test(
@@ -83,23 +82,4 @@ void main() {
       );
     }
   });
-
-  test('Windows loads SQLite from absolute paths only', () {
-    String path({required bool bundled}) =>
-        SharedSqliteDesktop.windowsLibraryPath(
-          executable: r'C:\apps\demo\demo.exe',
-          systemRoot: r'C:\Windows',
-          exists: (path) => bundled && path == r'C:\apps\demo\sqlite3.dll',
-        );
-    expect(path(bundled: true), r'C:\apps\demo\sqlite3.dll');
-    expect(path(bundled: false), r'C:\Windows\System32\winsqlite3.dll');
-  });
-
-  test('the registered Windows opener loads a working library', () {
-    SharedSqliteDesktop.registerWith();
-    addTearDown(
-      () => (SharedSqlitePlatform.instance as SharedSqliteDesktop).dispose(),
-    );
-    expect(open.openSqlite().providesSymbol('sqlite3_open_v2'), isTrue);
-  }, skip: !Platform.isWindows);
 }

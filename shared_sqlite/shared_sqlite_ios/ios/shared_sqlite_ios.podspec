@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'shared_sqlite_ios'
-  s.version          = '0.1.0'
+  s.version          = '0.2.0'
   s.summary          = 'iOS implementation of shared_sqlite'
   s.description      = <<-DESC
   iOS implementation of shared_sqlite - A SQLite plugin accessible from both native and Flutter code.

@@ -40,7 +40,10 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
     return _runtime ??= () async {
       try {
         final sqlite = await WasmSqlite3.loadFromUrl(Uri.parse('sqlite3.wasm'));
-        final indexedDb = await IndexedDbFileSystem.open(dbName: storageName);
+        final indexedDb = await IndexedDbFileSystem.open(
+          dbName: storageName,
+          writeAutomatically: false,
+        );
         final storage = PersistentFileSystem(indexedDb, indexedDb.flush);
         sqlite.registerVirtualFileSystem(storage, makeDefault: true);
         return (sqlite: sqlite, storage: storage);
@@ -165,7 +168,7 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
       _databases.remove(config.name);
       _databaseConfigs.remove(config.name);
       _referenceCounts.remove(config.name);
-      db?.dispose();
+      db?.close();
       if (e is SqliteException) throw _mapSqliteException(e);
       rethrow;
     }
@@ -189,7 +192,7 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
     _activeTransactions.remove(databaseName);
     if (db != null) {
       try {
-        db.dispose();
+        db.close();
       } catch (e) {
         throw Exception('Failed to close database $databaseName: $e');
       }
@@ -299,7 +302,7 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
         await _persist();
         return id;
       } finally {
-        stmt.dispose();
+        stmt.close();
       }
     } on SqliteException catch (e) {
       throw _mapSqliteException(e);
@@ -345,7 +348,7 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
         await _persist();
         return updated;
       } finally {
-        stmt.dispose();
+        stmt.close();
       }
     } on SqliteException catch (e) {
       throw _mapSqliteException(e);
@@ -700,7 +703,7 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
       try {
         statement.execute(arguments);
       } finally {
-        statement.dispose();
+        statement.close();
       }
     } on SqliteException catch (error) {
       throw _mapSqliteException(error, sql);
@@ -724,7 +727,7 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
         final isReadOnly = statement.isReadOnly;
         return (result: statement.select(arguments), isReadOnly: isReadOnly);
       } finally {
-        statement.dispose();
+        statement.close();
       }
     } on SqliteException catch (error) {
       throw _mapSqliteException(error, sql);

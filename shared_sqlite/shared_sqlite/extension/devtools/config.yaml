@@ -1,5 +1,5 @@
 name: shared_sqlite
 issueTracker: https://github.com/dev-nesmin/shared_sqlite/issues
-version: 0.1.0
+version: 0.2.0
 materialIconCodePoint: "0xe1db"
 requiresConnection: true

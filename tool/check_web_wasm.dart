@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 const _knownDigests = <String, String>{
-  '2.9.4': '922a76b182b6af69b030c8e2fdd3283ecc8e827248b20e4b1f3f3db170b52117',
+  '3.9.5': 'fec1762150ee9d59a31c164b3b045fdf03f21e11420cb23c6ab174170e7918ca',
 };
 
 void main() {
