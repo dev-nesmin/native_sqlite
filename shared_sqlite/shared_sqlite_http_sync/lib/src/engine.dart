@@ -119,6 +119,10 @@ final class SyncEngine {
 
   /// Returns whether anything was settled, so the caller doesn't loop forever.
   Future<bool> _pushRow(_Json table, _Json entry) async {
+    if (!_hasUsableId(table, entry)) {
+      await _fail(entry, 'This id cannot be used in an address.');
+      return true;
+    }
     if (entry['dirty'] == 2) return _pushDelete(table, entry);
     if (entry['known'] == 1) return _pushUpdate(table, entry);
 
@@ -132,6 +136,7 @@ final class SyncEngine {
           )).toMapList();
     final bodies = <(_Json, _Json)>[];
     for (final entry in entries) {
+      if (!_hasUsableId(table, entry)) continue;
       if (await _body(table, entry) case final body?) {
         bodies.add((entry, body));
       }
@@ -280,8 +285,8 @@ final class SyncEngine {
       });
       return;
     }
-    if (id is! String && id is! num) {
-      await _fail(entry, "The answer has no '${table['idField']}'.");
+    if (!_isId(id)) {
+      await _fail(entry, "The answer has no usable '${table['idField']}'.");
       return;
     }
     await _applying((txn) async {
@@ -474,8 +479,8 @@ final class SyncEngine {
     _Json item,
   ) async {
     final id = item[table['idField']];
-    if (id is! String && id is! num) {
-      throw FormatException("A row has no '${table['idField']}'.");
+    if (!_isId(id)) {
+      throw FormatException("A row has no usable '${table['idField']}'.");
     }
     final entry = (await txn.query(
       'SELECT * FROM $rowsTable WHERE tbl = ? AND '
@@ -657,6 +662,16 @@ final class SyncEngine {
   static int _int(_Json map, String key) => (map[key]! as num).toInt();
   static String _name(_Json table) => quote(table['name']! as String);
   static String _key(_Json table) => quote(table['key']! as String);
+
+  /// Addresses with an empty, `.` or `..` part lead to another resource, and
+  /// encoding does not prevent that.
+  static bool _isId(Object? id) =>
+      id is num || id is String && !const {'', '.', '..'}.contains(id);
+
+  bool _hasUsableId(_Json table, _Json entry) =>
+      entry['remote_id'] == null && _is(table, 'serverIds') ||
+      _isId(_remoteId(entry));
+
   static Object _remoteId(_Json entry) =>
       entry['remote_id'] ?? entry['local_id']!;
   static Iterable<_Json> _columns(_Json table) =>

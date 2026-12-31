@@ -81,7 +81,7 @@ final class HttpSync {
     HttpSyncConfig config,
   ) async {
     final previous = _active.remove(database.name);
-    previous?._lifecycle?.dispose();
+    previous?._stopListening();
     final plan = await install(database, config);
     await _backend.start(database, plan);
     final sync = HttpSync._(database);
@@ -95,6 +95,11 @@ final class HttpSync {
     }
     unawaited(sync._syncQuietly());
     return sync;
+  }
+
+  void _stopListening() {
+    _lifecycle?.dispose();
+    _lifecycle = null;
   }
 
   Future<void> _syncQuietly() async {
@@ -169,7 +174,7 @@ final class HttpSync {
   /// Stops syncing and deletes the stored tokens. Changes are still recorded
   /// and sent after the next [start].
   Future<void> stop() async {
-    _lifecycle?.dispose();
+    _stopListening();
     if (identical(_active[_database.name], this)) {
       _active.remove(_database.name);
     }

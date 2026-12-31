@@ -36,6 +36,9 @@ object HttpSync {
     private val locks = ConcurrentHashMap<String, Any>()
     private val scheduled: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** Guards [plans] and [store], so a stopped sync can't store tokens again. */
+    private val planLock = Any()
+
     /** True while a sync reports the changes it made itself. */
     private val isOwnChange = ThreadLocal<Boolean>()
 
@@ -54,7 +57,7 @@ object HttpSync {
         this.context = context.applicationContext
         store = HttpSyncStore(this.context)
         background.execute {
-            store.names().forEach { name -> store.read(name)?.let { plans.putIfAbsent(name, it) } }
+            store.names().forEach(::plan)
         }
         SharedSqliteManager.Instance.addChangeListener(listener)
     }
@@ -78,7 +81,7 @@ object HttpSync {
             val plan = plan(name) ?: return null
             HttpSyncEngine(
                 plan,
-                saveTokens = { if (plans[name] === plan) store.write(name, plan) },
+                saveTokens = { saveTokens(name, plan) },
                 notify = { tables ->
                     isOwnChange.set(true)
                     try {
@@ -94,14 +97,16 @@ object HttpSync {
     internal fun start(name: String, plan: JSONObject) {
         val configured = plan.optJSONObject("auth")?.toString()
         plan.put("configuredAuth", configured)
-        // Keeps renewed tokens if the app starts again with the same old ones.
-        plan(name)?.let { previous ->
-            if (configured != null && previous.optString("configuredAuth") == configured) {
-                plan.put("auth", previous.getJSONObject("auth"))
+        synchronized(planLock) {
+            // Keeps renewed tokens if the app starts again with the same old ones.
+            plan(name)?.let { previous ->
+                if (configured != null && previous.optString("configuredAuth") == configured) {
+                    plan.put("auth", JSONObject(previous.getJSONObject("auth").toString()))
+                }
             }
+            store.write(name, plan)
+            plans[name] = plan
         }
-        store.write(name, plan)
-        plans[name] = plan
 
         val periodic = "$WORK$name:interval"
         if (plan.isNull("intervalSeconds")) {
@@ -120,8 +125,10 @@ object HttpSync {
     }
 
     internal fun stop(name: String) {
-        plans.remove(name)
-        store.remove(name)
+        synchronized(planLock) {
+            plans.remove(name)
+            store.remove(name)
+        }
         WorkManager.getInstance(context).run {
             cancelUniqueWork("$WORK$name")
             cancelUniqueWork("$WORK$name:interval")
@@ -130,8 +137,21 @@ object HttpSync {
         synchronized(locks.getOrPut(name) { Any() }) { }
     }
 
-    internal fun plan(name: String): JSONObject? =
-        plans[name] ?: store.read(name)?.let { plans.putIfAbsent(name, it) ?: it }
+    internal fun plan(name: String): JSONObject? = plans[name] ?: synchronized(planLock) {
+        plans[name] ?: store.read(name)?.also { plans[name] = it }
+    }
+
+    /** Stores the tokens that [plan] renewed, unless its sync was stopped. */
+    private fun saveTokens(name: String, plan: JSONObject) = synchronized(planLock) {
+        val current = plans[name] ?: return@synchronized
+        if (current !== plan) {
+            // Started again meanwhile; other configured tokens win.
+            val configured = plan.optString("configuredAuth")
+            if (current.optString("configuredAuth") != configured) return@synchronized
+            current.put("auth", JSONObject(plan.getJSONObject("auth").toString()))
+        }
+        store.write(name, current)
+    }
 
     internal fun workStarted(name: String) = scheduled.remove(name)
 

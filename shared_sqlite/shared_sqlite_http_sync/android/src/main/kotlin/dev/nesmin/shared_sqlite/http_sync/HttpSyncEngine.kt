@@ -126,6 +126,10 @@ internal class HttpSyncEngine(
 
     /** Returns whether anything was settled, so the caller doesn't loop forever. */
     private fun pushRow(table: JSONObject, entry: Row): Boolean {
+        if (!hasUsableId(table, entry)) {
+            fail(entry, "This id cannot be used in an address.")
+            return true
+        }
         if (entry["dirty"] == 2L) return pushDelete(table, entry)
         if (entry["known"] == 1L) return pushUpdate(table, entry)
 
@@ -139,7 +143,7 @@ internal class HttpSyncEngine(
                 table.name, entry["seq"], batch,
             )
         }
-        val bodies = entries.mapNotNull { row -> body(table, row)?.let { row to it } }
+        val bodies = entries.filter { hasUsableId(table, it) }.mapNotNull { row -> body(table, row)?.let { row to it } }
         if (bodies.isEmpty()) return false
         // From here on, deleting a row is recorded. One deleted since it was read
         // must not be sent, as nothing would delete it on the server.
@@ -254,8 +258,8 @@ internal class HttpSyncEngine(
             }
             return
         }
-        if (!isId(id)) {
-            fail(entry, "The answer has no '$idField'.")
+        if (!isUsableId(id)) {
+            fail(entry, "The answer has no usable '$idField'.")
             return
         }
         applying(table) {
@@ -420,8 +424,8 @@ internal class HttpSyncEngine(
     /** Merges one server row and returns its id. */
     private fun applyItem(table: JSONObject, item: JSONObject): Any {
         val id = value(item.opt(table.getString("idField")))
-        if (id == null || !isId(id)) {
-            throw BadAnswer("A row has no '${table.getString("idField")}'.")
+        if (id == null || !isUsableId(id)) {
+            throw BadAnswer("A row has no usable '${table.getString("idField")}'.")
         }
         val entry = query(
             "SELECT * FROM $ROWS WHERE tbl = ? AND " +
@@ -578,6 +582,15 @@ internal class HttpSyncEngine(
     }
 
     private fun isId(value: Any?) = value is String || value is Number
+
+    /**
+     * Addresses with an empty, `.` or `..` part lead to another resource, and
+     * encoding does not prevent that.
+     */
+    private fun isUsableId(id: Any?) = isId(id) && id != "" && id != "." && id != ".."
+
+    private fun hasUsableId(table: JSONObject, entry: Row) =
+        entry["remote_id"] == null && table.serverIds || isUsableId(remoteId(entry))
 
     private fun remoteId(entry: Row): Any = entry["remote_id"] ?: entry["local_id"]!!
 

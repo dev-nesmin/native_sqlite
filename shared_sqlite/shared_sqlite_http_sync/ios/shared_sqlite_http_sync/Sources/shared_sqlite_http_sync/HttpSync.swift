@@ -6,8 +6,22 @@ import shared_sqlite_ios
 
 /// A stored sync plan. The engine renews its tokens, so it is shared.
 final class HttpSyncPlan {
-    var values: [String: Any]
-    init(_ values: [String: Any]) { self.values = values }
+    private let lock = NSLock()
+    private var stored: [String: Any]
+    init(_ values: [String: Any]) { stored = values }
+
+    var values: [String: Any] {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            stored = newValue
+        }
+    }
 
     func flag(_ key: String) -> Bool { values[key] as? Bool ?? false }
     var tables: [[String: Any]] { values["tables"] as? [[String: Any]] ?? [] }
@@ -95,24 +109,24 @@ public final class HttpSync: SharedSqliteChangeListener {
             try? JSONSerialization.data(withJSONObject: $0, options: .sortedKeys).base64EncodedString()
         }
         values["configuredAuth"] = configured
-        // Keeps renewed tokens if the app starts again with the same old ones.
-        let previous = plan(name)
-        if let configured, let previous, previous.values["configuredAuth"] as? String == configured {
-            values["auth"] = previous.values["auth"]
-        }
-        let plan = HttpSyncPlan(values)
-        try HttpSyncStore.write(name, values)
-        locked {
-            plans[name] = plan
+        let previous = try locked { () -> HttpSyncPlan? in
+            let previous = plans[name]
+            // Keeps renewed tokens if the app starts again with the same old ones.
+            if let configured, let previous, previous.values["configuredAuth"] as? String == configured {
+                values["auth"] = previous.values["auth"]
+            }
+            try HttpSyncStore.write(name, values)
+            plans[name] = HttpSyncPlan(values)
             failures[name] = nil
             retries.removeValue(forKey: name)?.cancel()
             timers.removeValue(forKey: name)?.cancel()
-            guard let interval = (values["intervalSeconds"] as? NSNumber)?.doubleValue else { return }
+            guard let interval = (values["intervalSeconds"] as? NSNumber)?.doubleValue else { return previous }
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now() + interval, repeating: interval)
             timer.setEventHandler { [weak self] in self?.runAutomatic(name, pull: true) }
             timer.resume()
             timers[name] = timer
+            return previous
         }
         if let previous { HttpSyncEngine.cancel(previous) }
     }
@@ -121,9 +135,9 @@ public final class HttpSync: SharedSqliteChangeListener {
         let plan = locked { () -> HttpSyncPlan? in
             retries.removeValue(forKey: name)?.cancel()
             timers.removeValue(forKey: name)?.cancel()
+            HttpSyncStore.remove(name)
             return plans.removeValue(forKey: name)
         }
-        HttpSyncStore.remove(name)
         if let plan { HttpSyncEngine.cancel(plan) }
         // Waits for a running sync, which ends before its next request.
         let runLock = runLock(name)
@@ -132,6 +146,21 @@ public final class HttpSync: SharedSqliteChangeListener {
     }
 
     func plan(_ name: String) -> HttpSyncPlan? { locked { plans[name] } }
+
+    /// Stores the tokens that `plan` renewed, unless its sync was stopped. Runs
+    /// under the lock of `stop`, so nothing is stored again after it.
+    private func saveTokens(_ name: String, _ plan: HttpSyncPlan) throws {
+        try locked {
+            guard let current = plans[name] else { return }
+            if current !== plan {
+                // Started again meanwhile; other configured tokens win.
+                guard current.values["configuredAuth"] as? String == plan.values["configuredAuth"] as? String
+                else { return }
+                current.values["auth"] = plan.values["auth"]
+            }
+            try HttpSyncStore.write(name, current.values)
+        }
+    }
 
     // MARK: Running
 
@@ -160,6 +189,7 @@ public final class HttpSync: SharedSqliteChangeListener {
             plan: plan,
             automatic: automatic,
             isActive: { [weak self] in self?.plan(name) === plan },
+            saveTokens: { [weak self] in try self?.saveTokens(name, plan) },
             notify: { tables in
                 Thread.current.threadDictionary[Self.ownerKey] = true
                 SharedSqliteManager.shared.notifyChanges(name: name, tables: tables)
@@ -235,9 +265,9 @@ public final class HttpSync: SharedSqliteChangeListener {
         }
     }
 
-    private func locked<T>(_ action: () -> T) -> T {
+    private func locked<T>(_ action: () throws -> T) rethrows -> T {
         lock.lock()
         defer { lock.unlock() }
-        return action()
+        return try action()
     }
 }

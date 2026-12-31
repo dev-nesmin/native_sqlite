@@ -42,6 +42,7 @@ final class HttpSyncEngine {
     private let plan: HttpSyncPlan
     private let automatic: Bool
     private let isActive: () -> Bool
+    private let saveTokens: () throws -> Void
     private let notify: (Set<String>) -> Void
     private let tables: [Table]
     private let keepServer: Bool
@@ -49,10 +50,12 @@ final class HttpSyncEngine {
     private var session: URLSession!
 
     init(plan: HttpSyncPlan, automatic: Bool, isActive: @escaping () -> Bool,
+         saveTokens: @escaping () throws -> Void,
          notify: @escaping (Set<String>) -> Void) {
         self.plan = plan
         self.automatic = automatic
         self.isActive = isActive
+        self.saveTokens = saveTokens
         self.notify = notify
         tables = plan.tables.map(Table.init)
         keepServer = plan.flag("keepServer")
@@ -160,6 +163,10 @@ final class HttpSyncEngine {
 
     /// Returns whether anything was settled, so the caller doesn't loop forever.
     private func pushRow(_ table: Table, _ entry: Row) throws -> Bool {
+        guard hasUsableId(table, entry) else {
+            try fail(entry, "This id cannot be used in an address.")
+            return true
+        }
         if entry["dirty"] as? Int64 == 2 { return try pushDelete(table, entry) }
         if entry["known"] as? Int64 == 1 { return try pushUpdate(table, entry) }
 
@@ -169,7 +176,7 @@ final class HttpSyncEngine {
             [table.name, entry["seq"]!, Int64(table.batch)]
         )
         var bodies: [(Row, Json)] = []
-        for entry in entries {
+        for entry in entries where hasUsableId(table, entry) {
             if let body = try body(table, entry) { bodies.append((entry, body)) }
         }
         if bodies.isEmpty { return false }
@@ -280,7 +287,7 @@ final class HttpSyncEngine {
         }
         let answerId = Self.id(answer?[table.idField])
         guard let id = entry["remote_id"] ?? (table.serverIds ? answerId : localId) else {
-            return try fail(entry, "The answer has no '\(table.idField)'.")
+            return try fail(entry, "The answer has no usable '\(table.idField)'.")
         }
         try applying(table) {
             try db.execute(
@@ -445,7 +452,7 @@ final class HttpSyncEngine {
     /// Merges one server row and returns its id.
     private func applyItem(_ table: Table, _ item: Json) throws -> Any {
         guard let id = Self.id(item[table.idField]) else {
-            throw BadAnswer("A row has no '\(table.idField)'.")
+            throw BadAnswer("A row has no usable '\(table.idField)'.")
         }
         let entry = try db.query(
             "SELECT * FROM \(Self.rowsTable) WHERE tbl = ? AND "
@@ -639,9 +646,17 @@ final class HttpSyncEngine {
     }
 
     /// The value if it can be an id: a text or a number but not a boolean.
+    ///
+    /// Addresses with an empty, `.` or `..` part lead to another resource, and
+    /// encoding does not prevent that.
     private static func id(_ json: Any?) -> Any? {
         if let number = json as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
+        if let text = json as? String, ["", ".", ".."].contains(text) { return nil }
         return stored(json)
+    }
+
+    private func hasUsableId(_ table: Table, _ entry: Row) -> Bool {
+        entry["remote_id"] == nil && table.serverIds || Self.id(remoteId(entry)) != nil
     }
 
     private static func same(_ a: Any, _ b: Any) -> Bool { "\(a)" == "\(b)" }
@@ -771,9 +786,7 @@ final class HttpSyncEngine {
             auth["refresh"] = renewed
         }
         plan.values["auth"] = auth
-        if isActive(), let name = plan.values["name"] as? String {
-            try HttpSyncStore.write(name, plan.values)
-        }
+        try saveTokens()
         return true
     }
 
