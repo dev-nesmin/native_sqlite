@@ -64,8 +64,11 @@ that could not be run. Report security issues privately as described in
 - `develop` is the next version. Start `feat/...` and `fix/...` branches from it
   and open pull requests against it.
 
-For an urgent fix, branch from `main`, release it, then merge `main` back into
-`develop`.
+CI runs on pull requests into `main`, and `main` only accepts changes that
+passed it. To test another branch, start CI by hand on the **Actions** page.
+
+For an urgent fix, branch from `main` and open a pull request against it. After
+the release, merge `main` back into `develop`.
 
 ## Versions
 
@@ -83,8 +86,9 @@ the middle number (0.1.0 to 0.2.0) and anything else the last one.
    puro dart tool/release.dart check
    ```
 
-2. Merge `develop` into `main` through a pull request and wait for CI to pass on
-   `main`.
+2. Open a pull request from `develop` into `main` and merge it once CI has
+   passed. Then bring `develop` up to date with
+   `git fetch && git push origin origin/main:develop`.
 3. Tag that commit. The tag starts the
    [publish workflow](.github/workflows/publish.yml), which publishes every
    package in the right order:
@@ -104,8 +108,8 @@ The first version of a new package can't be published this way, see below.
 
 ### First release
 
-pub.dev accepts a package's first version only from a person. From a clean `main`
-whose CI run is green, run `puro flutter pub publish` in each folder listed by
+pub.dev accepts a package's first version only from a person. From a clean
+`main`, run `puro flutter pub publish` in each folder listed by
 `puro dart tool/release.dart packages`, in that order.
 
 Then open **Admin → Automated publishing** for each package on pub.dev, enable

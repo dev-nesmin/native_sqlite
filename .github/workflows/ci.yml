@@ -1,9 +1,10 @@
 name: CI
 
+# Runs for pull requests into main, which can't be merged until `ci-passed` is
+# green. Can also be started by hand for any branch.
 on:
   pull_request:
-  push:
-    branches: [main, develop]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -317,3 +318,34 @@ jobs:
           cache: true
       - run: dart pub global activate pana 0.23.20
       - run: pana --exit-code-threshold 32 shared_sqlite_annotations
+
+  generated-code:
+    uses: ./.github/workflows/generated-code.yml
+
+  # The one check that main requires, so new jobs only need to be added here.
+  ci-passed:
+    if: always()
+    needs:
+      - analyze
+      - test-dart
+      - generator-standalone
+      - codegen-up-to-date
+      - bindings-up-to-date
+      - android
+      - desktop
+      - android-integration
+      - ios
+      - ios-integration
+      - web
+      - devtools-extension
+      - publish-dry-run
+      - pana-leaf
+      - generated-code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [[ "$result" == success ]] || exit 1; done

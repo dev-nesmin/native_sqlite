@@ -23,6 +23,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
       # Lets pub.dev verify this workflow, so no password or key is stored.
       id-token: write
     env:
@@ -40,11 +41,19 @@ jobs:
             echo "::error::$TAG is not on main."
             exit 1
           }
-          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&status=success" --jq .total_count)"
-          if [[ "$passed" == 0 ]]; then
-            echo "::error::CI has not passed on main for this commit."
-            exit 1
-          fi
+          # CI runs on pull requests, so look for one that brought this commit
+          # to main and was tested with exactly the same files.
+          repo="repos/$GITHUB_REPOSITORY"
+          tree="$(git rev-parse "$GITHUB_SHA^{tree}")"
+          heads="$(gh api "$repo/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(.merged_at != null and .base.ref == "main") | .head.sha')"
+          for head in $heads; do
+            tested="$(gh api "$repo/git/commits/$head" --jq .tree.sha)"
+            passed="$(gh api "$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success" --jq .total_count)"
+            if [[ "$tested" == "$tree" && "$passed" != 0 ]]; then exit 0; fi
+          done
+          echo "::error::No merged pull request with these files has passed CI."
+          exit 1
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           flutter-version: 3.50.4
