@@ -119,6 +119,14 @@ class _FakeBridge extends NativeBridgePlatform {
       _record('batch', id, [name, operations]);
 
   @override
+  void sendEncryptValues(int id, String name, Uint8List values) =>
+      _record('encryptValues', id, [name, values]);
+
+  @override
+  void sendDecryptValues(int id, String name, Uint8List values) =>
+      _record('decryptValues', id, [name, values]);
+
+  @override
   void sendGetDatabasePath(
     int id,
     String name,

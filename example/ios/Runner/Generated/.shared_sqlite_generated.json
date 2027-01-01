@@ -17,6 +17,8 @@
     "OrderHelper.swift",
     "OrderSchema.swift",
     "OrderStatus.swift",
+    "PatientHelper.swift",
+    "PatientSchema.swift",
     "Priority.swift",
     "ProductHelper.swift",
     "ProductSchema.swift",

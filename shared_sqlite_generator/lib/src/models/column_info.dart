@@ -22,6 +22,7 @@ class ColumnInfo {
     this.converterStorageType,
     this.isJsonField = false,
     this.useLocalUuid = false,
+    this.isEncrypted = false,
   });
 
   /// The Dart field name.
@@ -78,6 +79,9 @@ class ColumnInfo {
 
   /// Whether this column uses a locally generated UUID.
   final bool useLocalUuid;
+
+  /// Whether the value is stored encrypted.
+  final bool isEncrypted;
 
   /// Whether this column has a foreign key constraint.
   bool get hasForeignKey => foreignKeyTable != null;

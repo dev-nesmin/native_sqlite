@@ -50,10 +50,30 @@ class SchemaGenerator {
       );
     }
 
+    _writeEncryptedColumns(buffer, table);
     _writeSync(buffer, table);
     buffer.writeln('}');
 
     return buffer.toString();
+  }
+
+  void _writeEncryptedColumns(StringBuffer buffer, TableInfo table) {
+    final columns = table.encryptedColumns;
+    if (columns.isEmpty) return;
+    buffer.writeln();
+    buffer.writeln(
+      '  /// Columns stored encrypted. The repository handles them.',
+    );
+    buffer.writeln('  ///');
+    buffer.writeln(
+      '  /// For your own SQL, see [SharedSqliteDatabase.encryptRow] and',
+    );
+    buffer.writeln('  /// [SharedSqliteDatabase.decryptRows].');
+    buffer.writeln('  static const Set<String> encryptedColumns = {');
+    for (final column in columns) {
+      buffer.writeln('    ${_dartString(column.sqlName)},');
+    }
+    buffer.writeln('  };');
   }
 
   /// Writes what `SyncTable.of` in shared_sqlite_http_sync needs to know. A

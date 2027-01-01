@@ -12,7 +12,7 @@ import dev.nesmin.shared_sqlite.SharedSqliteManager
  * AUTO-GENERATED - DO NOT EDIT MANUALLY
  */
 object DatabaseManager {
-    const val SCHEMA_VERSION = 7
+    const val SCHEMA_VERSION = 8
     const val DEFAULT_DATABASE_NAME = "example_app"
 
     val onCreateStatements: List<String> = listOf(
@@ -26,6 +26,7 @@ object DatabaseManager {
         UserSchema.CREATE_TABLE_SQL,
         ProductSchema.CREATE_TABLE_SQL,
         OrderSchema.CREATE_TABLE_SQL,
+        PatientSchema.CREATE_TABLE_SQL,
         ProfileSchema.CREATE_TABLE_SQL,
         SyncEventSchema.CREATE_TABLE_SQL,
         TagSchema.CREATE_TABLE_SQL,
@@ -40,6 +41,7 @@ object DatabaseManager {
         UserSchema.INDEX_SQL,
         ProductSchema.INDEX_SQL,
         OrderSchema.INDEX_SQL,
+        PatientSchema.INDEX_SQL,
         ProfileSchema.INDEX_SQL,
         SyncEventSchema.INDEX_SQL,
         TagSchema.INDEX_SQL,
@@ -82,6 +84,10 @@ object DatabaseManager {
             "CREATE TABLE \"sync_events\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"source\" TEXT NOT NULL, \"message\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL)",
             "CREATE INDEX \"idx_sync_events_created_at\" ON \"sync_events\" (\"created_at\")",
         ),
+        8 to listOf(
+            "CREATE TABLE \"patients\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"full_name\" TEXT ENCRYPTED NOT NULL, \"city\" TEXT NOT NULL, \"birth_date\" INTEGER ENCRYPTED NOT NULL, \"weight\" REAL ENCRYPTED, \"is_insured\" INTEGER ENCRYPTED NOT NULL, \"allergies\" TEXT ENCRYPTED NOT NULL)",
+            "CREATE INDEX \"idx_patients_city\" ON \"patients\" (\"city\")",
+        ),
     )
 
     /** Run after every upgrade: creates any missing table or index. */
@@ -93,6 +99,7 @@ object DatabaseManager {
         "CREATE TABLE IF NOT EXISTS \"freezed_advanced_users\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"name\" TEXT NOT NULL, \"login_duration\" INTEGER, \"profile_url\" TEXT, \"status\" INTEGER NOT NULL, \"priority\" INTEGER, \"created_at\" INTEGER NOT NULL, \"is_verified\" INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS \"notes\" (\"id\" TEXT PRIMARY KEY NOT NULL, \"body\" TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS \"orders\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"user_id\" INTEGER NOT NULL, \"product_id\" INTEGER NOT NULL, \"quantity\" INTEGER NOT NULL, \"total_price\" REAL NOT NULL, \"status\" TEXT NOT NULL DEFAULT 'pending', \"notes\" TEXT, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER, \"delivered_at\" INTEGER, FOREIGN KEY (\"user_id\") REFERENCES \"users\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE, FOREIGN KEY (\"product_id\") REFERENCES \"products\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE)",
+        "CREATE TABLE IF NOT EXISTS \"patients\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"full_name\" TEXT ENCRYPTED NOT NULL, \"city\" TEXT NOT NULL, \"birth_date\" INTEGER ENCRYPTED NOT NULL, \"weight\" REAL ENCRYPTED, \"is_insured\" INTEGER ENCRYPTED NOT NULL, \"allergies\" TEXT ENCRYPTED NOT NULL)",
         "CREATE TABLE IF NOT EXISTS \"products\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"name\" TEXT NOT NULL, \"description\" TEXT, \"price\" REAL NOT NULL, \"stock\" INTEGER NOT NULL DEFAULT 0, \"is_available\" INTEGER NOT NULL DEFAULT 1, \"category_id\" INTEGER NOT NULL, \"image_url\" TEXT, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER, FOREIGN KEY (\"category_id\") REFERENCES \"categories\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE)",
         "CREATE TABLE IF NOT EXISTS \"profiles\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"name\" TEXT NOT NULL, \"email\" TEXT NOT NULL, \"phone_number\" TEXT, \"settings\" TEXT, \"tags\" TEXT, \"address\" TEXT, \"addresses\" TEXT, \"metadata\" TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS \"styled_items\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"name\" TEXT NOT NULL, \"background_color\" INTEGER NOT NULL, \"text_color\" INTEGER, \"tags\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL)",
@@ -101,6 +108,7 @@ object DatabaseManager {
         "CREATE TABLE IF NOT EXISTS \"users\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"name\" TEXT NOT NULL, \"email\" TEXT NOT NULL UNIQUE, \"phone_number\" TEXT, \"address\" TEXT, \"age\" INTEGER NOT NULL DEFAULT 18, \"is_active\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER)",
         "CREATE INDEX IF NOT EXISTS \"idx_orders_user_id_created_at\" ON \"orders\" (\"user_id\", \"created_at\")",
         "CREATE INDEX IF NOT EXISTS \"idx_orders_status\" ON \"orders\" (\"status\")",
+        "CREATE INDEX IF NOT EXISTS \"idx_patients_city\" ON \"patients\" (\"city\")",
         "CREATE INDEX IF NOT EXISTS \"idx_products_category_id_price\" ON \"products\" (\"category_id\", \"price\")",
         "CREATE INDEX IF NOT EXISTS \"idx_products_name\" ON \"products\" (\"name\")",
         "CREATE INDEX IF NOT EXISTS \"idx_sync_events_created_at\" ON \"sync_events\" (\"created_at\")",
@@ -121,6 +129,7 @@ object DatabaseManager {
         UserSchema.TABLE_NAME,
         ProductSchema.TABLE_NAME,
         OrderSchema.TABLE_NAME,
+        PatientSchema.TABLE_NAME,
         ProfileSchema.TABLE_NAME,
         SyncEventSchema.TABLE_NAME,
         TagSchema.TABLE_NAME,

@@ -718,6 +718,104 @@ extension SharedSqliteBridge$$Methods on SharedSqliteBridge {
     ).check();
   }
 
+  static final _id_encryptValues = SharedSqliteBridge._class.instanceMethodId(
+    r'encryptValues',
+    r'(JLjava/lang/String;[B)V',
+  );
+
+  static final _encryptValues =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<
+                  (
+                    jni$_.Int64,
+                    jni$_.Pointer<jni$_.Void>,
+                    jni$_.Pointer<jni$_.Void>,
+                  )
+                >,
+              )
+            >
+          >('globalEnv_CallVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              core$_.int,
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `public fun encryptValues(id: kotlin.Long, name: kotlin.String, values: kotlin.ByteArray): kotlin.Unit`
+  void encryptValues(
+    core$_.int id,
+    jni$_.JString name,
+    jni$_.JByteArray values,
+  ) {
+    final _$$selfRef = reference;
+    final _$name = name.reference;
+    final _$values = values.reference;
+    _encryptValues(
+      _$$selfRef.nonNullPointer,
+      _id_encryptValues.pointer,
+      id,
+      _$name.pointer,
+      _$values.pointer,
+    ).check();
+  }
+
+  static final _id_decryptValues = SharedSqliteBridge._class.instanceMethodId(
+    r'decryptValues',
+    r'(JLjava/lang/String;[B)V',
+  );
+
+  static final _decryptValues =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<
+                  (
+                    jni$_.Int64,
+                    jni$_.Pointer<jni$_.Void>,
+                    jni$_.Pointer<jni$_.Void>,
+                  )
+                >,
+              )
+            >
+          >('globalEnv_CallVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              core$_.int,
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `public fun decryptValues(id: kotlin.Long, name: kotlin.String, values: kotlin.ByteArray): kotlin.Unit`
+  void decryptValues(
+    core$_.int id,
+    jni$_.JString name,
+    jni$_.JByteArray values,
+  ) {
+    final _$$selfRef = reference;
+    final _$name = name.reference;
+    final _$values = values.reference;
+    _decryptValues(
+      _$$selfRef.nonNullPointer,
+      _id_decryptValues.pointer,
+      id,
+      _$name.pointer,
+      _$values.pointer,
+    ).check();
+  }
+
   static final _id_getDatabasePath = SharedSqliteBridge._class.instanceMethodId(
     r'getDatabasePath',
     r'(JLjava/lang/String;Ljava/lang/String;)V',

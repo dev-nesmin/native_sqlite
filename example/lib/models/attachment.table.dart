@@ -43,7 +43,7 @@ Attachment _AttachmentFromMap(Map<String, Object?> map) {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class AttachmentQueryBuilder {
-  final SharedSqliteDatabase _database;
+  final SharedSqliteExecutor _database;
   final List<String> _whereConditions = [];
   final List<Object?> _whereArgs = [];
   final List<String> _orderBy = [];
@@ -253,6 +253,27 @@ class AttachmentQueryBuilder {
     return rows.isEmpty ? 0 : rows.first['count'] as int;
   }
 
+  /// Emits the matching records now and again whenever they change.
+  ///
+  /// Later changes to this builder don't affect the stream. Throws a
+  /// [StateError] in a transaction. See [SharedSqliteDatabase.watch].
+  Stream<List<Attachment>> watch({
+    Duration pollInterval = const Duration(milliseconds: 500),
+  }) {
+    final database = _database;
+    if (database is! SharedSqliteDatabase) {
+      throw StateError('Watch the database, not a transaction.');
+    }
+    return database
+        .watch(
+          toSql(),
+          const ['attachments'],
+          arguments: arguments,
+          pollInterval: pollInterval,
+        )
+        .map((result) => result.toMapList().map(_AttachmentFromMap).toList());
+  }
+
   /// Delete all matching records.
   ///
   /// With a limit or offset, only the records that [findAll] would return
@@ -309,7 +330,8 @@ class AttachmentQueryBuilder {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class AttachmentRepository {
-  final SharedSqliteDatabase database;
+  /// The database, or the transaction to work in.
+  final SharedSqliteExecutor database;
 
   const AttachmentRepository(this.database);
 
@@ -322,6 +344,64 @@ class AttachmentRepository {
       'bytes': entity.bytes,
     });
     return rowId;
+  }
+
+  /// Inserts all [entities] and returns their IDs in order.
+  ///
+  /// Either all of them are inserted or none. Much faster than calling
+  /// [insert] for each.
+  Future<List<int>> insertBatch(List<Attachment> entities) async {
+    return database.insertAll('attachments', [
+      for (final entity in entities)
+        {'id': ?entity.id, 'filename': entity.filename, 'bytes': entity.bytes},
+    ]);
+  }
+
+  /// Updates all [entities] and returns the number of rows affected.
+  ///
+  /// If one fails, none is updated.
+  Future<int> updateBatch(List<Attachment> entities) =>
+      _inTransaction((repository) async {
+        var changed = 0;
+        for (final entity in entities) {
+          changed += await repository.update(entity);
+        }
+        return changed;
+      });
+
+  /// Deletes the entities with these [ids] and returns the number of rows
+  /// deleted.
+  ///
+  /// If one fails, none is deleted.
+  Future<int> deleteBatch(List<int> ids) => _inTransaction((repository) async {
+    var deleted = 0;
+    for (final id in ids) {
+      deleted += await repository.delete(id);
+    }
+    return deleted;
+  });
+
+  Future<int> _inTransaction(
+    Future<int> Function(AttachmentRepository repository) action,
+  ) => switch (database) {
+    final SharedSqliteDatabase database => database.transaction(
+      (transaction) => action(AttachmentRepository(transaction)),
+    ),
+    SharedSqliteTransaction() => action(this),
+  };
+
+  /// Inserts [entity], or updates the row that has its ID. Returns the ID.
+  ///
+  /// A conflict with another unique column is still an error.
+  Future<int> upsert(Attachment entity) async {
+    final id = entity.id;
+    if (id == null) return (await insert(entity))!;
+    await database.upsert(
+      'attachments',
+      {'id': id, 'filename': entity.filename, 'bytes': entity.bytes},
+      conflictColumns: const ['id'],
+    );
+    return id;
   }
 
   /// Finds a Attachment by its ID.

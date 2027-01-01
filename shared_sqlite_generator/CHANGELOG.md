@@ -1,3 +1,12 @@
+## 0.3.0
+
+- Generate Dart, Kotlin and Swift code for encrypted tables and fields.
+- Reject turning encryption on or off for an existing table or field.
+- **Breaking:** the `database` field of repositories is now a `SharedSqliteExecutor`. Repositories and query builders accept a transaction as well as the database.
+- Query builders have `watch()`, and `sum`, `avg`, `min` and `max` methods for number fields (`min` and `max` for `DateTime`).
+- Repositories have `insertBatch`, `updateBatch`, `deleteBatch` and `upsert`.
+- Regenerate your code after updating.
+
 ## 0.2.0
 
 - Generate `XxxSchema.sync`, which sets up a table in shared_sqlite_http_sync.

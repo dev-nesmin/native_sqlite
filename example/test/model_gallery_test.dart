@@ -35,7 +35,7 @@ void main() {
   test('every gallery model saves and reads back equivalent values', () async {
     final results = await ModelGalleryService(database).runAll();
 
-    expect(results, hasLength(13));
+    expect(results, hasLength(14));
     expect(
       results
           .where((result) => !result.passed)

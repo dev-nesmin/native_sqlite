@@ -47,6 +47,10 @@ class TableInfo {
     return columns.where((c) => !c.isPrimaryKey).toList();
   }
 
+  /// The columns whose values are stored encrypted.
+  List<ColumnInfo> get encryptedColumns =>
+      columns.where((c) => c.isEncrypted).toList();
+
   /// Gets the schema class name.
   String get schemaClassName => NamingUtils.getSchemaClassName(dartName);
 
@@ -56,6 +60,20 @@ class TableInfo {
 
   /// Name of the single row mapper shared by the repository and query builder.
   String get rowMapperName => '_${dartName}FromMap';
+
+  /// The rows of `result` as maps, decrypted through [database] if needed.
+  String rowsExpression(String database) => encryptedColumns.isEmpty
+      ? 'result.toMapList()'
+      : 'await $database.decryptRows(result.toMapList(), '
+            '$schemaClassName.encryptedColumns)';
+
+  /// The rows of `result` as a list of models.
+  String mappedRows(String database) {
+    final rows = rowsExpression(database);
+    return encryptedColumns.isEmpty
+        ? '$rows.map($rowMapperName).toList()'
+        : '($rows).map($rowMapperName).toList()';
+  }
 
   /// Whether this table has a primary key.
   bool get hasPrimaryKey => primaryKey != null;

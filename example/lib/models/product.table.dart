@@ -68,7 +68,7 @@ Product _ProductFromMap(Map<String, Object?> map) {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class ProductQueryBuilder {
-  final SharedSqliteDatabase _database;
+  final SharedSqliteExecutor _database;
   final List<String> _whereConditions = [];
   final List<Object?> _whereArgs = [];
   final List<String> _orderBy = [];
@@ -737,6 +737,100 @@ class ProductQueryBuilder {
     return rows.isEmpty ? 0 : rows.first['count'] as int;
   }
 
+  /// Adds up price of the matching records, which is 0 if there are none.
+  Future<double> sumPrice() async =>
+      (await _aggregate('SUM', '"price"') ?? 0).toDouble();
+
+  /// The average price of the matching records, or null if there is none.
+  Future<double?> avgPrice() async =>
+      (await _aggregate('AVG', '"price"'))?.toDouble();
+
+  /// The smallest price of the matching records, or null if there is none.
+  Future<double?> minPrice() async =>
+      (await _aggregate('MIN', '"price"'))?.toDouble();
+
+  /// The largest price of the matching records, or null if there is none.
+  Future<double?> maxPrice() async =>
+      (await _aggregate('MAX', '"price"'))?.toDouble();
+
+  /// Adds up stock of the matching records, which is 0 if there are none.
+  Future<int> sumStock() async =>
+      (await _aggregate('SUM', '"stock"') ?? 0).toInt();
+
+  /// The average stock of the matching records, or null if there is none.
+  Future<double?> avgStock() async =>
+      (await _aggregate('AVG', '"stock"'))?.toDouble();
+
+  /// The smallest stock of the matching records, or null if there is none.
+  Future<int?> minStock() async =>
+      (await _aggregate('MIN', '"stock"'))?.toInt();
+
+  /// The largest stock of the matching records, or null if there is none.
+  Future<int?> maxStock() async =>
+      (await _aggregate('MAX', '"stock"'))?.toInt();
+
+  /// The earliest createdAt of the matching records, or null if there is none.
+  Future<DateTime?> minCreatedAt() async {
+    final millis = await _aggregate('MIN', '"created_at"');
+    return millis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+  }
+
+  /// The latest createdAt of the matching records, or null if there is none.
+  Future<DateTime?> maxCreatedAt() async {
+    final millis = await _aggregate('MAX', '"created_at"');
+    return millis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+  }
+
+  /// The earliest updatedAt of the matching records, or null if there is none.
+  Future<DateTime?> minUpdatedAt() async {
+    final millis = await _aggregate('MIN', '"updated_at"');
+    return millis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+  }
+
+  /// The latest updatedAt of the matching records, or null if there is none.
+  Future<DateTime?> maxUpdatedAt() async {
+    final millis = await _aggregate('MAX', '"updated_at"');
+    return millis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+  }
+
+  /// Like [findAll], this honors a limit and offset.
+  Future<num?> _aggregate(String function, String column) async {
+    final result = await _database.query(
+      'SELECT $function($column) FROM (${_buildQuery(columns: column)})',
+      _whereArgs,
+    );
+    return result.rows.single.single as num?;
+  }
+
+  /// Emits the matching records now and again whenever they change.
+  ///
+  /// Later changes to this builder don't affect the stream. Throws a
+  /// [StateError] in a transaction. See [SharedSqliteDatabase.watch].
+  Stream<List<Product>> watch({
+    Duration pollInterval = const Duration(milliseconds: 500),
+  }) {
+    final database = _database;
+    if (database is! SharedSqliteDatabase) {
+      throw StateError('Watch the database, not a transaction.');
+    }
+    return database
+        .watch(
+          toSql(),
+          const ['products'],
+          arguments: arguments,
+          pollInterval: pollInterval,
+        )
+        .map((result) => result.toMapList().map(_ProductFromMap).toList());
+  }
+
   /// Delete all matching records.
   ///
   /// With a limit or offset, only the records that [findAll] would return
@@ -793,7 +887,8 @@ class ProductQueryBuilder {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class ProductRepository {
-  final SharedSqliteDatabase database;
+  /// The database, or the transaction to work in.
+  final SharedSqliteExecutor database;
 
   const ProductRepository(this.database);
 
@@ -813,6 +908,86 @@ class ProductRepository {
       'updated_at': entity.updatedAt?.millisecondsSinceEpoch,
     });
     return rowId;
+  }
+
+  /// Inserts all [entities] and returns their IDs in order.
+  ///
+  /// Either all of them are inserted or none. Much faster than calling
+  /// [insert] for each.
+  Future<List<int>> insertBatch(List<Product> entities) async {
+    return database.insertAll('products', [
+      for (final entity in entities)
+        {
+          'id': ?entity.id,
+          'name': entity.name,
+          'description': entity.description,
+          'price': entity.price,
+          'stock': entity.stock,
+          'is_available': entity.isAvailable ? 1 : 0,
+          'category_id': entity.categoryId,
+          'image_url': entity.imageUrl,
+          'created_at': entity.createdAt.millisecondsSinceEpoch,
+          'updated_at': entity.updatedAt?.millisecondsSinceEpoch,
+        },
+    ]);
+  }
+
+  /// Updates all [entities] and returns the number of rows affected.
+  ///
+  /// If one fails, none is updated.
+  Future<int> updateBatch(List<Product> entities) =>
+      _inTransaction((repository) async {
+        var changed = 0;
+        for (final entity in entities) {
+          changed += await repository.update(entity);
+        }
+        return changed;
+      });
+
+  /// Deletes the entities with these [ids] and returns the number of rows
+  /// deleted.
+  ///
+  /// If one fails, none is deleted.
+  Future<int> deleteBatch(List<int> ids) => _inTransaction((repository) async {
+    var deleted = 0;
+    for (final id in ids) {
+      deleted += await repository.delete(id);
+    }
+    return deleted;
+  });
+
+  Future<int> _inTransaction(
+    Future<int> Function(ProductRepository repository) action,
+  ) => switch (database) {
+    final SharedSqliteDatabase database => database.transaction(
+      (transaction) => action(ProductRepository(transaction)),
+    ),
+    SharedSqliteTransaction() => action(this),
+  };
+
+  /// Inserts [entity], or updates the row that has its ID. Returns the ID.
+  ///
+  /// A conflict with another unique column is still an error.
+  Future<int> upsert(Product entity) async {
+    final id = entity.id;
+    if (id == null) return (await insert(entity))!;
+    await database.upsert(
+      'products',
+      {
+        'id': id,
+        'name': entity.name,
+        'description': entity.description,
+        'price': entity.price,
+        'stock': entity.stock,
+        'is_available': entity.isAvailable ? 1 : 0,
+        'category_id': entity.categoryId,
+        'image_url': entity.imageUrl,
+        'created_at': entity.createdAt.millisecondsSinceEpoch,
+        'updated_at': entity.updatedAt?.millisecondsSinceEpoch,
+      },
+      conflictColumns: const ['id'],
+    );
+    return id;
   }
 
   /// Finds a Product by its ID.

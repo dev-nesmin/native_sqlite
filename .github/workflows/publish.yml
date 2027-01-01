@@ -41,10 +41,12 @@ jobs:
             exit 1
           }
           # CI doesn't run again on main, so look for a commit that passed it
-          # and has exactly the same packages.
+          # and has exactly the same packages. Runs of forks don't count, as
+          # they can change what CI does.
           packages=(pubspec.yaml pubspec.lock shared_sqlite shared_sqlite_annotations shared_sqlite_generator)
           tested="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=success&per_page=50" \
-            --jq '.workflow_runs[].head_sha' | sort -u)"
+            | jq -r --arg repo "$GITHUB_REPOSITORY" '.workflow_runs[]
+                | select(.head_repository.full_name == $repo) | .head_sha' | sort -u)"
           for commit in $tested; do
             git fetch --quiet origin "$commit" 2>/dev/null || continue
             if git diff --quiet "$commit" "$GITHUB_SHA" -- "${packages[@]}"; then

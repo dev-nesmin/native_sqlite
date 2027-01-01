@@ -43,6 +43,24 @@ class DbTable {
   /// Set to `false` if you want to manually manage this table's schema.
   final bool auto;
 
+  /// Whether every field is stored encrypted, on Android and iOS.
+  ///
+  /// The primary key and foreign keys stay readable, because SQLite needs
+  /// them. Mark other fields that have to stay readable, such as unique or
+  /// indexed ones, with `@Encrypted(false)`.
+  ///
+  /// **Decide before your first release.** A table that was created without
+  /// encryption can't become encrypted later, and an encrypted table can't
+  /// become a normal one. The generator rejects such a change. See
+  /// `Encrypted` for the other limits.
+  final bool encrypted;
+
   /// Creates a table annotation.
-  const DbTable({this.name, this.indexes, this.database, this.auto = true});
+  const DbTable({
+    this.name,
+    this.indexes,
+    this.database,
+    this.auto = true,
+    this.encrypted = false,
+  });
 }

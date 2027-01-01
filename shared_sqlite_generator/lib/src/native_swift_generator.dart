@@ -56,6 +56,21 @@ class NativeSwiftGenerator {
       buffer.writeln('        ${_swiftString(sql)},');
     }
     buffer.writeln('    ]');
+    final encrypted = model.columns.where((c) => c.isEncrypted);
+    if (encrypted.isNotEmpty) {
+      buffer.writeln();
+      buffer.writeln(
+        '    /// Columns stored encrypted. ${model.className}Helper handles them.',
+      );
+      buffer.writeln('    public static let encryptedColumns: Set<String> = [');
+      for (final column in encrypted) {
+        final name = _swiftIdentifier(
+          NamingConventions.toCamelCase(column.dartName),
+        );
+        buffer.writeln('        $name,');
+      }
+      buffer.writeln('    ]');
+    }
     buffer.writeln('}');
 
     return buffer.toString();
@@ -97,6 +112,7 @@ class NativeSwiftGenerator {
   /// Row decoding support shared by all generated helpers.
   String generateSupport() {
     return '''import Foundation
+import shared_sqlite_ios
 
 /**
  * Row decoding support for generated helpers.
@@ -130,6 +146,15 @@ struct GeneratedRow {
             throw GeneratedRowError.unexpectedValue(column: column, expected: expected, value: value)
         }
         return converted
+    }
+
+    /// A copy whose encrypted `columns` are readable.
+    func decrypted(_ columns: Set<String>, _ cipher: SharedSqliteCipher) throws -> GeneratedRow {
+        var values = values
+        for (column, index) in columnMap where columns.contains(column) {
+            values[index] = try cipher.decrypt(values[index])
+        }
+        return GeneratedRow(columnMap: columnMap, values: values)
     }
 
     /// Flattens nested optionals and maps NSNull to nil.
@@ -205,6 +230,7 @@ enum GeneratedValue {
     final primaryKey = primaryKeys.single;
 
     final columns = model.columns.map(NativeColumn.of).toList();
+    final isEncrypted = model.columns.any((c) => c.isEncrypted);
 
     buffer.writeln('import Foundation');
     buffer.writeln('import shared_sqlite_ios');
@@ -424,6 +450,19 @@ enum GeneratedValue {
     buffer.writeln(
       '    public func updatePartial(id: $pkSwiftType, updates: [String: Any?]) throws -> Int {',
     );
+    if (isEncrypted) {
+      buffer.writeln(
+        '        let cipher = try manager.cipher(name: databaseName)',
+      );
+      buffer.writeln('        var updates = updates');
+      buffer.writeln(
+        '        for (column, value) in updates where ${model.className}Schema.encryptedColumns.contains(where: { \$0.caseInsensitiveCompare(column) == .orderedSame }) {',
+      );
+      buffer.writeln(
+        '            updates[column] = .some(try cipher.encrypt(value))',
+      );
+      buffer.writeln('        }');
+    }
     buffer.writeln('        return try manager.update(');
     buffer.writeln('            name: databaseName,');
     buffer.writeln('            table: ${model.className}Schema.tableName,');
@@ -692,6 +731,7 @@ enum GeneratedValue {
     buffer.writeln(
       '    public func max(column: String, whereClause: String? = nil, whereArgs: [Any?]? = nil) throws -> Any? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        let sql: String');
     buffer.writeln('        if let whereClause = whereClause {');
     buffer.writeln(
@@ -727,6 +767,7 @@ enum GeneratedValue {
     buffer.writeln(
       '    public func min(column: String, whereClause: String? = nil, whereArgs: [Any?]? = nil) throws -> Any? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        let sql: String');
     buffer.writeln('        if let whereClause = whereClause {');
     buffer.writeln(
@@ -762,6 +803,7 @@ enum GeneratedValue {
     buffer.writeln(
       '    public func avg(column: String, whereClause: String? = nil, whereArgs: [Any?]? = nil) throws -> Double? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        let sql: String');
     buffer.writeln('        if let whereClause = whereClause {');
     buffer.writeln(
@@ -799,6 +841,7 @@ enum GeneratedValue {
     buffer.writeln(
       '    public func sum(column: String, whereClause: String? = nil, whereArgs: [Any?]? = nil) throws -> Double? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        let sql: String');
     buffer.writeln('        if let whereClause = whereClause {');
     buffer.writeln(
@@ -826,8 +869,15 @@ enum GeneratedValue {
       '    private func fromRow(columnMap: [String: Int], row values: [Any?]) throws -> ${model.className} {',
     );
     buffer.writeln(
-      '        let row = GeneratedRow(columnMap: columnMap, values: values)',
+      isEncrypted
+          ? '        let row = try GeneratedRow(columnMap: columnMap, values: values)'
+          : '        let row = GeneratedRow(columnMap: columnMap, values: values)',
     );
+    if (isEncrypted) {
+      buffer.writeln(
+        '            .decrypted(${model.className}Schema.encryptedColumns, manager.cipher(name: databaseName))',
+      );
+    }
     buffer.writeln('        return ${model.className}(');
 
     final fieldInits = <String>[];
@@ -873,17 +923,44 @@ enum GeneratedValue {
       buffer.writeln('        let values: [String: Any?] = [:]');
       return;
     }
+    if (columns.any((c) => c.column.isEncrypted)) {
+      buffer.writeln(
+        '        let cipher = try manager.cipher(name: databaseName)',
+      );
+    }
     buffer.writeln('        let values: [String: Any?] = [');
     for (final column in columns) {
       final field = column.column;
-      final value =
-          valueOverrides[field.dartName] ??
-          _serializeSwift(column, 'entity.${_swiftIdentifier(field.dartName)}');
+      final value = valueOverrides[field.dartName] ?? _storedSwift(column);
       buffer.writeln(
         '            ${model.className}Schema.${_swiftIdentifier(NamingConventions.toCamelCase(field.dartName))}: $value,',
       );
     }
     buffer.writeln('        ]');
+  }
+
+  /// The value of [column] in `entity` as it is stored in the database.
+  String _storedSwift(NativeColumn column) {
+    final value = _serializeSwift(
+      column,
+      'entity.${_swiftIdentifier(column.column.dartName)}',
+    );
+    return column.column.isEncrypted ? 'try cipher.encrypt($value)' : value;
+  }
+
+  void _rejectEncryptedColumn(StringBuffer buffer, TableSchemaSnapshot model) {
+    if (!model.columns.any((c) => c.isEncrypted)) return;
+    buffer.writeln(
+      '        guard !${model.className}Schema.encryptedColumns.contains(column) else {',
+    );
+    buffer.writeln(
+      '            throw NSError(domain: "SharedSqlite", code: -1,',
+    );
+    buffer.writeln(
+      '                userInfo: [NSLocalizedDescriptionKey: '
+      r'''"SQLite cannot calculate with the encrypted column '\(column)'"])''',
+    );
+    buffer.writeln('        }');
   }
 
   /// Swift expression converting [accessor] to its SQLite storage value.
@@ -1167,7 +1244,12 @@ enum GeneratedValue {
   }
 
   void _validateSchemaMembers(TableSchemaSnapshot model) {
-    const reserved = {'tableName', 'createTableSql', 'indexSql'};
+    const reserved = {
+      'tableName',
+      'createTableSql',
+      'indexSql',
+      'encryptedColumns',
+    };
     final seen = <String>{...reserved};
     for (final column in model.columns) {
       final member = _swiftIdentifier(

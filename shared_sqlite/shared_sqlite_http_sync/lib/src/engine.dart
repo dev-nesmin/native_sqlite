@@ -372,12 +372,19 @@ final class SyncEngine {
       );
       return null;
     }
+    final _Json row;
+    try {
+      row = (await _db.decryptRows(rows, _encryptedColumns(table))).single;
+    } on StateError catch (error) {
+      await _fail(entry, error.message);
+      return null;
+    }
     final body = <String, Object?>{
       if (!_is(table, 'serverIds'))
         table['idField']! as String: entry['local_id'],
     };
     for (final column in _columns(table)) {
-      var value = rows.single[column['name']];
+      var value = row[column['name']];
       if (value != null && column['parent'] != null) {
         final parent = (await _db.query(
           'SELECT remote_id FROM $rowsTable WHERE tbl = ? AND local_id = ?',
@@ -386,7 +393,15 @@ final class SyncEngine {
         value = parent.isEmpty ? null : parent.single.single;
         if (value == null) return null;
       }
-      body[column['field']! as String] = _toJson(value, column['type']);
+      final field = column['field']! as String;
+      try {
+        body[field] = _toJson(value, column['type']);
+      } catch (_) {
+        // Errors are stored unencrypted and can contain the value.
+        if (column['encrypted'] == null) rethrow;
+        await _fail(entry, "'$field' cannot be converted to JSON.");
+        return null;
+      }
     }
     return body;
   }
@@ -567,11 +582,18 @@ final class SyncEngine {
     Object? localId, {
     required bool exists,
   }) async {
-    final values = <String, Object?>{};
+    var values = <String, Object?>{};
     for (final column in _columns(table)) {
       final field = column['field']! as String;
       if (!item.containsKey(field)) continue;
-      var value = _fromJson(item[field], column['type']);
+      Object? value;
+      try {
+        value = _fromJson(item[field], column['type']);
+      } catch (_) {
+        // Errors are stored unencrypted and can contain the value.
+        if (column['encrypted'] == null) rethrow;
+        throw FormatException("'$field' has a value that cannot be used.");
+      }
       if (value != null && column['parent'] != null) {
         final parent = (await txn.query(
           'SELECT local_id FROM $rowsTable WHERE tbl = ? AND remote_id = ?',
@@ -582,8 +604,9 @@ final class SyncEngine {
         }
         value = parent.first.single;
       }
-      values[column['name']! as String] = value;
+      values[column['name']! as String] = _asType(value, column['encrypted']);
     }
+    values = await _db.encryptRow(values, _encryptedColumns(table));
     if (exists) {
       if (values.isNotEmpty) {
         await txn.update(
@@ -595,9 +618,11 @@ final class SyncEngine {
       }
       return localId!;
     }
-    // With server ids, a null INTEGER PRIMARY KEY gets the next free id.
-    values[table['key']! as String] = localId;
-    final rowId = await txn.insert(table['name']! as String, values);
+    final rowId = await txn.insert(table['name']! as String, {
+      ...values,
+      // With server ids, a null INTEGER PRIMARY KEY gets the next free id.
+      table['key']! as String: localId,
+    });
     return localId ?? rowId;
   }
 
@@ -673,6 +698,17 @@ final class SyncEngine {
         _ => value,
       };
 
+  /// Converts a value for an encrypted column of [type], as SQLite would for a
+  /// normal one.
+  static Object? _asType(Object? value, Object? type) =>
+      switch ((type, value)) {
+        ('REAL', final num number) => number.toDouble(),
+        ('INTEGER', final double number) when number == number.truncate() =>
+          number.toInt(),
+        ('TEXT', final num number) => '$number',
+        _ => value,
+      };
+
   static DateTime _date(String text) {
     // A time without a zone is UTC, not the time of this device.
     final hasZone = RegExp(r'(Z|[+-]\d\d:?\d\d)$', caseSensitive: false);
@@ -702,6 +738,10 @@ final class SyncEngine {
 
   static Object _remoteId(_Json entry) =>
       entry['remote_id'] ?? entry['local_id']!;
+  static Set<String> _encryptedColumns(_Json table) => {
+    for (final column in _columns(table))
+      if (column['encrypted'] != null) column['name']! as String,
+  };
   static Iterable<_Json> _columns(_Json table) =>
       (table['columns']! as List<Object?>).cast<_Json>();
 

@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:shared_sqlite_platform_interface/shared_sqlite_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart' hide DatabaseConfig;
 
@@ -42,6 +42,48 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
   final Map<String, DatabaseConfig> _configs = {};
   final Map<String, int> _references = {};
   final Map<String, String> _activeTransactions = {};
+
+  /// Encodes values the way encrypted ones are stored, as a BLOB that reveals
+  /// mistakes such as a missing `decryptRows`, but without encrypting them.
+  /// The real key never leaves a phone.
+  @override
+  Future<List<Object?>> encryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) async => [
+    for (final value in values)
+      if (value == null)
+        null
+      else
+        Uint8List.fromList([
+          _testFormat,
+          ...Uint8List.sublistView(
+            const StandardMessageCodec().encodeMessage(value)!,
+          ),
+        ]),
+  ];
+
+  @override
+  Future<List<Object?>> decryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) async => [
+    for (final value in values)
+      switch (value) {
+        null => null,
+        final Uint8List bytes
+            when bytes.isNotEmpty && bytes[0] == _testFormat =>
+          const StandardMessageCodec().decodeMessage(
+            ByteData.sublistView(Uint8List.fromList(bytes.sublist(1))),
+          ),
+        _ => throw StateError(
+          'An encrypted column contains a value that is not encrypted. Write '
+          'it with the generated code or encrypt it first.',
+        ),
+      },
+  ];
+
+  static const _testFormat = 0;
 
   static String _quoteIdentifier(String identifier) =>
       '"${identifier.replaceAll('"', '""')}"';

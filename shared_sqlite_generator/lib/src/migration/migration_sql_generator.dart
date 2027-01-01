@@ -57,8 +57,9 @@ class MigrationSqlGenerator {
   /// A table whose schema changed from [previous] to [current].
   ///
   /// Throws [MigrationException] when existing rows could not satisfy the
-  /// new schema: a new NOT NULL column without a default, or a new unique
-  /// column that would get the same default in every row.
+  /// new schema: a new NOT NULL column without a default, a new unique column
+  /// that would get the same default in every row, or a column that was
+  /// encrypted and no longer is, or the other way around.
   static TableMigration changeTable(
     TableSchemaSnapshot previous,
     TableSchemaSnapshot current,
@@ -66,6 +67,8 @@ class MigrationSqlGenerator {
     final table = current.tableName;
     final oldColumns = {for (final c in previous.columns) c.name: c};
     final newColumns = {for (final c in current.columns) c.name: c};
+
+    _rejectEncryptionChanges(table, oldColumns, current.columns);
 
     final added = [
       for (final c in current.columns)
@@ -122,6 +125,14 @@ class MigrationSqlGenerator {
         if (!column.nullable &&
             column.defaultValue == null &&
             !(column.primaryKey && column.autoIncrement)) {
+          if (column.isEncrypted) {
+            throw MigrationException(
+              'Cannot add the encrypted NOT NULL column '
+              '"$table.${column.name}" to an existing table: existing rows '
+              'would have no value for it.',
+              todo: 'Make the new field nullable.',
+            );
+          }
           throw MigrationException(
             'Cannot add NOT NULL column "$table.${column.name}" without a '
             'default value: existing rows would have no value for it. Make it '
@@ -161,6 +172,53 @@ class MigrationSqlGenerator {
       summary: ['Restored table', ?change?.summary].join('; '),
       warnings: change?.warnings ?? const [],
     );
+  }
+
+  /// SQL can neither encrypt nor decrypt the values that devices already
+  /// store, nor convert encrypted ones to another type.
+  static void _rejectEncryptionChanges(
+    String table,
+    Map<String, ColumnSchemaSnapshot> previous,
+    List<ColumnSchemaSnapshot> current,
+  ) {
+    String names(
+      bool Function(ColumnSchemaSnapshot old, ColumnSchemaSnapshot now) test,
+    ) => [
+      for (final column in current)
+        if (previous[column.name] case final old? when test(old, column))
+          '"$table.${column.name}"',
+    ].join(', ');
+
+    final encrypted = names((old, now) => !old.isEncrypted && now.isEncrypted);
+    if (encrypted.isNotEmpty) {
+      throw MigrationException(
+        'Encryption cannot be turned on for existing column(s) $encrypted. '
+        'It is decided when a column is created and cannot change later.',
+        todo:
+            'Remove the encryption again, or add a new encrypted field or '
+            'table under another name.',
+      );
+    }
+    final decrypted = names((old, now) => old.isEncrypted && !now.isEncrypted);
+    if (decrypted.isNotEmpty) {
+      throw MigrationException(
+        'Encryption cannot be turned off for existing column(s) $decrypted. '
+        'It is decided when a column is created and cannot change later.',
+        todo:
+            'Keep the encryption, or add a new field or table under another '
+            'name.',
+      );
+    }
+    final converted = names(
+      (old, now) => now.isEncrypted && old.type != now.type,
+    );
+    if (converted.isNotEmpty) {
+      throw MigrationException(
+        'The type of encrypted column(s) $converted cannot change, because '
+        'SQLite cannot convert encrypted values.',
+        todo: 'Keep the type, or add a new field under another name.',
+      );
+    }
   }
 
   /// Existing rows all get the same value in an added column, unless its

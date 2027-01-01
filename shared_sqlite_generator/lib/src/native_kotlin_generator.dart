@@ -57,6 +57,18 @@ class NativeKotlinGenerator {
       buffer.writeln('        ${_kotlinString(sql)},');
     }
     buffer.writeln('    )');
+    final encrypted = model.columns.where((c) => c.isEncrypted);
+    if (encrypted.isNotEmpty) {
+      buffer.writeln();
+      buffer.writeln(
+        '    /** Columns stored encrypted. ${model.className}Helper handles them. */',
+      );
+      buffer.writeln('    val ENCRYPTED_COLUMNS: Set<String> = setOf(');
+      for (final column in encrypted) {
+        buffer.writeln('        ${_toScreamingSnakeCase(column.dartName)},');
+      }
+      buffer.writeln('    )');
+    }
     buffer.writeln('}');
 
     return buffer.toString();
@@ -98,6 +110,7 @@ class NativeKotlinGenerator {
 
     final columns = model.columns.map(NativeColumn.of).toList();
     final kinds = columns.map((c) => c.kind).toSet();
+    final isEncrypted = model.columns.any((c) => c.isEncrypted);
 
     // The query results are untyped maps from the plugin.
     buffer.writeln('@file:Suppress("UNCHECKED_CAST")');
@@ -156,6 +169,11 @@ class NativeKotlinGenerator {
     buffer.writeln(
       'class ${model.className}Helper(private val databaseName: String) {',
     );
+    if (isEncrypted) {
+      buffer.writeln(
+        '    private val cipher get() = SharedSqliteManager.Instance.cipher',
+      );
+    }
     buffer.writeln();
 
     // Insert method
@@ -176,10 +194,7 @@ class NativeKotlinGenerator {
       final field = insertFields[i];
       final value = field.primaryKey && field.useLocalUuid
           ? 'primaryKeyValue'
-          : _serializeKotlin(
-              NativeColumn.of(field),
-              'entity.${_kotlinIdentifier(field.dartName)}',
-            );
+          : _storedKotlin(field);
       final comma = i < insertFields.length - 1 ? ',' : '';
       buffer.writeln(
         '            ${model.className}Schema.${_toScreamingSnakeCase(field.dartName)} to $value$comma',
@@ -260,10 +275,7 @@ class NativeKotlinGenerator {
     final updateFields = model.columns.where((f) => !f.primaryKey).toList();
     for (var i = 0; i < updateFields.length; i++) {
       final field = updateFields[i];
-      final value = _serializeKotlin(
-        NativeColumn.of(field),
-        'entity.${_kotlinIdentifier(field.dartName)}',
-      );
+      final value = _storedKotlin(field);
       final comma = i < updateFields.length - 1 ? ',' : '';
       buffer.writeln(
         '            ${model.className}Schema.${_toScreamingSnakeCase(field.dartName)} to $value$comma',
@@ -297,7 +309,13 @@ class NativeKotlinGenerator {
     buffer.writeln('        return SharedSqliteManager.Instance.update(');
     buffer.writeln('            databaseName,');
     buffer.writeln('            ${model.className}Schema.TABLE_NAME,');
-    buffer.writeln('            updates,');
+    buffer.writeln(
+      isEncrypted
+          ? '            updates.mapValues { (column, value) -> '
+                'if (${model.className}Schema.ENCRYPTED_COLUMNS.any { it.equals(column, ignoreCase = true) }) '
+                'cipher.encrypt(value) else value },'
+          : '            updates,',
+    );
     buffer.writeln(
       '            "\${${model.className}Schema.${_toScreamingSnakeCase(primaryKey.dartName)}} = ?",',
     );
@@ -502,6 +520,7 @@ class NativeKotlinGenerator {
     buffer.writeln(
       '    fun max(column: String, whereClause: String? = null, whereArgs: List<Any?>? = null): Any? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        val sql = if (whereClause != null) {');
     buffer.writeln(
       '            "SELECT MAX(\${SharedSqliteManager.quoteIdentifier(column)}) FROM \${SharedSqliteManager.quoteIdentifier(${model.className}Schema.TABLE_NAME)} WHERE \$whereClause"',
@@ -534,6 +553,7 @@ class NativeKotlinGenerator {
     buffer.writeln(
       '    fun min(column: String, whereClause: String? = null, whereArgs: List<Any?>? = null): Any? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        val sql = if (whereClause != null) {');
     buffer.writeln(
       '            "SELECT MIN(\${SharedSqliteManager.quoteIdentifier(column)}) FROM \${SharedSqliteManager.quoteIdentifier(${model.className}Schema.TABLE_NAME)} WHERE \$whereClause"',
@@ -566,6 +586,7 @@ class NativeKotlinGenerator {
     buffer.writeln(
       '    fun avg(column: String, whereClause: String? = null, whereArgs: List<Any?>? = null): Double? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        val sql = if (whereClause != null) {');
     buffer.writeln(
       '            "SELECT AVG(\${SharedSqliteManager.quoteIdentifier(column)}) FROM \${SharedSqliteManager.quoteIdentifier(${model.className}Schema.TABLE_NAME)} WHERE \$whereClause"',
@@ -600,6 +621,7 @@ class NativeKotlinGenerator {
     buffer.writeln(
       '    fun sum(column: String, whereClause: String? = null, whereArgs: List<Any?>? = null): Double? {',
     );
+    _rejectEncryptedColumn(buffer, model);
     buffer.writeln('        val sql = if (whereClause != null) {');
     buffer.writeln(
       '            "SELECT SUM(\${SharedSqliteManager.quoteIdentifier(column)}) FROM \${SharedSqliteManager.quoteIdentifier(${model.className}Schema.TABLE_NAME)} WHERE \$whereClause"',
@@ -630,9 +652,11 @@ class NativeKotlinGenerator {
     final fieldInits = <String>[];
     for (final column in columns) {
       final field = column.column;
+      final stored =
+          'row[columnMap.getValue(${model.className}Schema.${_toScreamingSnakeCase(field.dartName)})]';
       final value = _deserializeKotlin(
         column,
-        'row[columnMap.getValue(${model.className}Schema.${_toScreamingSnakeCase(field.dartName)})]',
+        field.isEncrypted ? '(cipher.decrypt($stored))' : stored,
       );
       fieldInits.add(
         '            ${_kotlinIdentifier(field.dartName)} = $value',
@@ -644,6 +668,23 @@ class NativeKotlinGenerator {
     buffer.writeln('}');
 
     return buffer.toString();
+  }
+
+  /// The value of [field] in `entity` as it is stored in the database.
+  String _storedKotlin(ColumnSchemaSnapshot field) {
+    final value = _serializeKotlin(
+      NativeColumn.of(field),
+      'entity.${_kotlinIdentifier(field.dartName)}',
+    );
+    return field.isEncrypted ? 'cipher.encrypt($value)' : value;
+  }
+
+  void _rejectEncryptedColumn(StringBuffer buffer, TableSchemaSnapshot model) {
+    if (!model.columns.any((c) => c.isEncrypted)) return;
+    buffer.writeln(
+      '        require(column !in ${model.className}Schema.ENCRYPTED_COLUMNS) '
+      r'''{ "SQLite cannot calculate with the encrypted column '$column'" }''',
+    );
   }
 
   String _getKotlinType(NativeColumn column) {
@@ -904,7 +945,12 @@ class NativeKotlinGenerator {
   }
 
   void _validateSchemaMembers(TableSchemaSnapshot model) {
-    const reserved = {'TABLE_NAME', 'CREATE_TABLE_SQL', 'INDEX_SQL'};
+    const reserved = {
+      'TABLE_NAME',
+      'CREATE_TABLE_SQL',
+      'INDEX_SQL',
+      'ENCRYPTED_COLUMNS',
+    };
     final seen = <String>{...reserved};
     for (final column in model.columns) {
       final member = _toScreamingSnakeCase(column.dartName);

@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Add `encryptValues` and `decryptValues`.
+
 ## 0.2.0
 
 - Update to shared_sqlite 0.2.0.

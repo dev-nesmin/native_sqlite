@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Sync encrypted fields on Android and iOS: they are decrypted before sending and encrypted when fetched.
+
 ## 0.2.0
 
 - Sync tables with a REST API in both directions, from Dart, Kotlin and Swift writes.

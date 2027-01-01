@@ -186,6 +186,22 @@ class SharedSqliteIOS extends NativeBridgePlatform {
       );
 
   @override
+  void sendEncryptValues(int id, String name, Uint8List values) =>
+      _bridge.encryptValuesWithId(
+        id,
+        name: name.toNSString(),
+        values: values.toNSData(),
+      );
+
+  @override
+  void sendDecryptValues(int id, String name, Uint8List values) =>
+      _bridge.decryptValuesWithId(
+        id,
+        name: name.toNSString(),
+        values: values.toNSData(),
+      );
+
+  @override
   void sendGetDatabasePath(
     int id,
     String name,

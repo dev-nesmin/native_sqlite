@@ -306,6 +306,24 @@ final class NativeDemo: NSObject {
     try require(try tags.findById(tagID)?.label == "ios-gallery-\(suffix)", "Tag")
     passed.append("Tag")
 
+    let patients = PatientHelper(databaseName: database)
+    let patientID = try patients.insertBatch([Patient(
+      fullName: "Native Patient \(suffix)",
+      city: "Ankara",
+      birthDate: now,
+      weight: 71.5,
+      isInsured: true,
+      allergies: "[\"pollen\"]"
+    )])[0]
+    let patient = try patients.findById(patientID)
+    try require(patient?.fullName == "Native Patient \(suffix)", "Patient text")
+    try require(patient?.weight == 71.5 && patient?.isInsured == true, "Patient numbers")
+    _ = try patients.updatePartial(
+      id: patientID, updates: [PatientSchema.fullName: "Renamed"]
+    )
+    try require(try patients.findById(patientID)?.fullName == "Renamed", "Patient update")
+    passed.append("Patient")
+
     let comments = CommentHelper(databaseName: database)
     let parentID = try comments.insert(Comment(body: "Native parent \(suffix)"))
     let childID = try comments.insert(Comment(

@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Add `SharedSqliteCipher`, which encrypts field values with a key protected by the Android Keystore.
+
 ## 0.2.0
 
 - Update to shared_sqlite 0.2.0.

@@ -17,6 +17,8 @@
     "OrderHelper.kt",
     "OrderSchema.kt",
     "OrderStatus.kt",
+    "PatientHelper.kt",
+    "PatientSchema.kt",
     "Priority.kt",
     "ProductHelper.kt",
     "ProductSchema.kt",

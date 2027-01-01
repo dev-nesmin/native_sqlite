@@ -18,6 +18,8 @@ passing. Read and write from either side.
 - **Versioned migrations** that run in one transaction and roll back on
   failure.
 - **Transactions and batches.**
+- **Encrypted tables and fields** on Android and iOS, with a key that the plugin
+  creates and protects.
 - **Optional sync with your REST API**, in both directions, with
   [`shared_sqlite_http_sync`](https://pub.dev/packages/shared_sqlite_http_sync).
 - **No platform channels.** Dart calls Swift through FFIgen bindings and Kotlin
@@ -33,6 +35,7 @@ passing. Read and write from either side.
 | CRUD, transactions, migrations | ✅ | ✅ | ✅ | ✅ |
 | WAL | ✅ | ✅ | Memory journal | ✅ |
 | Generated native helpers | Kotlin | Swift | – | – |
+| [Encrypted fields](#encrypted-tables-and-fields) | ✅ | ✅ | – | – |
 
 Requires Flutter 3.50.4 / Dart 3.14.4 or newer. Android builds need Java 17.
 macOS is not supported.
@@ -41,10 +44,10 @@ macOS is not supported.
 
 ```yaml
 dependencies:
-  shared_sqlite: ^0.2.0
+  shared_sqlite: ^0.3.0
 
 dev_dependencies:
-  shared_sqlite_generator: ^0.2.0
+  shared_sqlite_generator: ^0.3.0
   build_runner: ^2.17.2
 ```
 
@@ -286,6 +289,16 @@ final orderCount = await db.transaction((txn) async {
 });
 ```
 
+Generated repositories and query builders accept the transaction in place of
+the database:
+
+```dart
+await db.transaction((txn) async {
+  final userId = await UserRepository(txn).insert(user);
+  await OrderRepository(txn).insertBatch(ordersOf(userId!));
+});
+```
+
 The callback commits when it returns and rolls back if it throws. Other calls
 on the same database wait until it finishes. Nested transactions are rejected.
 
@@ -306,6 +319,9 @@ final results = await batch.commit();
 The batch is one native call and one transaction. Each result matches
 its operation (`int` for writes, `QueryResult` for queries).
 
+With generated code, use `insertBatch`, `updateBatch` and `deleteBatch` of the
+repository. They also write everything or nothing.
+
 ### Reactive queries
 
 ```dart
@@ -317,6 +333,16 @@ final subscription = db
     .listen((result) => print(result.toMapList()));
 
 await subscription.cancel();
+```
+
+Generated query builders emit your models instead, without SQL:
+
+```dart
+final Stream<List<User>> adults = UserRepository(db)
+    .queryBuilder()
+    .ageGreaterThan(17)
+    .sortByNameAsc()
+    .watch();
 ```
 
 Writes made through the Dart API, the generated Kotlin and Swift helpers or
@@ -436,6 +462,88 @@ final db = await SharedSqlite.open(AutoMigration.createConfig(
 For data migrations the generator can't express, add a step yourself by
 opening with a `DatabaseConfig` whose `migrations` include your SQL for that
 version.
+
+## Encrypted tables and fields
+
+On Android and iOS, the generated code can store values encrypted. Choose a
+whole table or single fields:
+
+```dart
+@DbTable(name: 'patients', encrypted: true)
+class Patient {
+  @PrimaryKey(autoIncrement: true)
+  final int? id;
+
+  final String fullName;
+  final DateTime birthDate;
+
+  @Encrypted(false) // stays readable, so you can search by it
+  final String city;
+
+  const Patient({
+    this.id,
+    required this.fullName,
+    required this.birthDate,
+    required this.city,
+  });
+}
+
+@DbTable(name: 'notes')
+class Note {
+  @PrimaryKey(autoIncrement: true)
+  final int? id;
+
+  final String title;
+
+  @Encrypted() // only this field
+  final String body;
+
+  const Note({this.id, required this.title, required this.body});
+}
+```
+
+Nothing else changes: `PatientRepository`, the query builder and the generated
+Kotlin and Swift helpers encrypt and decrypt for you, and so does
+`shared_sqlite_http_sync`.
+
+> **Decide before your first release. This can't be changed later.**
+> A normal table or field can't become encrypted, and an encrypted one can't
+> become normal. The generator stops with an error if you try. You can add
+> new encrypted tables, and new encrypted fields that are nullable.
+
+Values are encrypted with AES-256-GCM. The plugin creates a random key on the
+device and protects it with the Android Keystore or the iOS Keychain.
+
+Know the limits:
+
+- **The key never leaves the device.** A database restored from a backup on
+  another phone can't be decrypted, and reading it throws. Don't encrypt data
+  that exists nowhere else unless losing it with the phone is acceptable.
+- **Keys stay readable**: the primary key and foreign keys of an encrypted table
+  are not encrypted. Unique and indexed fields and those with a `defaultValue`
+  can't be, so mark them with `@Encrypted(false)`.
+- **No filtering or sorting** by an encrypted field, except for `null`, which is
+  stored as it is. Table names, column names, the number of rows and the
+  approximate length of values are visible too.
+- **Raw SQL and the inspector see encrypted bytes.** In your own SQL, `batch()`
+  and `db.watch()`, use `encryptRow` and `decryptRows` with
+  `PatientSchema.encryptedColumns`. In Kotlin and Swift, use
+  `SharedSqliteManager`'s `cipher`.
+- **Web, Windows and Linux are not supported.** Writing or reading an encrypted
+  value there throws an `UnsupportedError`; nothing is stored unencrypted.
+- **Reading takes longer**, roughly 0.1 ms per value on older Android phones,
+  outside the UI thread. Encrypt what needs it rather than everything.
+- With `auto: false`, the generator doesn't track the table and can't warn you
+  about a later change.
+
+```dart
+final row = await db.encryptRow({
+  PatientSchema.FULL_NAME: 'Ada',
+  PatientSchema.CITY: 'London',
+  PatientSchema.BIRTH_DATE: birthDate.millisecondsSinceEpoch,
+}, PatientSchema.encryptedColumns);
+await db.insert(PatientSchema.tableName, row);
+```
 
 ## Using the database from Kotlin and Swift
 
@@ -587,6 +695,8 @@ test('stores a user', () async {
 });
 ```
 
+Encrypted fields work too, but the test backend only imitates the encryption.
+
 By default each installed backend owns a fresh system temporary directory.
 Pass `directory:` to keep database files at a chosen test path.
 
@@ -637,9 +747,10 @@ isolate.
 
 ## Security
 
-- **Databases are not encrypted.** They rely on the operating system's app
-  sandbox. Encrypt sensitive values yourself, and keep keys in the Keychain or
-  Android Keystore.
+- **Databases are not encrypted unless you ask for it.** They rely on the
+  operating system's app sandbox. Mark sensitive tables or fields as
+  [encrypted](#encrypted-tables-and-fields) before your first release. This
+  protects the database file, not an app or phone that is already taken over.
 - **Backups may include the database.** iOS backs it up by default. On Android
   it depends on your app's backup rules.
 - **Pass values as arguments**, never by building SQL strings. `where`
@@ -664,6 +775,8 @@ The oldest supported is 3.18 (Android API 26), so check
 | Already open with a different configuration | Every place that opens this name must use the same settings. Regenerate so the Dart, Kotlin and Swift files match. |
 | Database is locked or busy | Keep transactions short, and don't open the same file with another SQLite library. |
 | Opening fails on web | `web/sqlite3.wasm` is missing or doesn't match the resolved `sqlite3` version. |
+| An encrypted value cannot be decrypted | The database comes from another device or its key is gone. Delete those rows and load them again. |
+| Encryption cannot be turned on or off | It is fixed when a column is created. Undo the change, or use a new field or table name. |
 | A migration fails | Everything was rolled back. Fix the step and test by installing the new build over the old one. |
 
 ## License

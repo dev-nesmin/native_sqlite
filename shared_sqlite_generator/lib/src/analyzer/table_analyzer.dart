@@ -50,6 +50,9 @@ class TableAnalyzer {
   static final _jsonFieldChecker = TypeChecker.fromUrl(
     'package:shared_sqlite_annotations/src/json_field.dart#JsonField',
   );
+  static final _encryptedChecker = TypeChecker.fromUrl(
+    'package:shared_sqlite_annotations/src/encrypted.dart#Encrypted',
+  );
   static final _freezedChecker = TypeChecker.fromUrl(
     'package:freezed_annotation/freezed_annotation.dart#Freezed',
   );
@@ -70,7 +73,10 @@ class TableAnalyzer {
     }
 
     // Analyze columns
-    final columnAnalysis = _analyzeColumns(element);
+    final columnAnalysis = _analyzeColumns(
+      element,
+      encrypted: annotation.peek('encrypted')?.boolValue ?? false,
+    );
     final columns = columnAnalysis.columns;
     final constructorParameters = _analyzeConstructor(element, columnAnalysis);
 
@@ -86,6 +92,7 @@ class TableAnalyzer {
     }
     // Analyze table-declared and class-level indexes.
     final indexes = _analyzeIndexes(element, tableName, annotation, columns);
+    _rejectEncryptedIndexes(columnAnalysis, indexes);
 
     // The runtime database is selected by its handle. Keep this legacy
     // per-table value as metadata until the annotation API is finalized.
@@ -119,7 +126,10 @@ class TableAnalyzer {
   }
 
   /// Analyzes all fields in the class and returns column information.
-  _ColumnAnalysis _analyzeColumns(ClassElement element) {
+  _ColumnAnalysis _analyzeColumns(
+    ClassElement element, {
+    required bool encrypted,
+  }) {
     final columns = <ColumnInfo>[];
     final elements = <String, Element>{};
     final isFreezed = _isFreezed(element);
@@ -142,7 +152,7 @@ class TableAnalyzer {
           continue;
         }
 
-        final columnInfo = _analyzeParameter(param);
+        final columnInfo = _analyzeParameter(param, encrypted: encrypted);
         columns.add(columnInfo);
         elements[columnInfo.dartName] = param;
       }
@@ -163,7 +173,7 @@ class TableAnalyzer {
           );
         }
 
-        final columnInfo = _analyzeColumn(field);
+        final columnInfo = _analyzeColumn(field, encrypted: encrypted);
         columns.add(columnInfo);
         elements[columnInfo.dartName] = field;
       }
@@ -295,19 +305,33 @@ class TableAnalyzer {
   }
 
   // Wrapper to analyze a parameter (for freezed)
-  ColumnInfo _analyzeParameter(FormalParameterElement param) {
-    return _analyzeElement(element: param, name: param.name!, type: param.type);
+  ColumnInfo _analyzeParameter(
+    FormalParameterElement param, {
+    required bool encrypted,
+  }) {
+    return _analyzeElement(
+      element: param,
+      name: param.name!,
+      type: param.type,
+      tableIsEncrypted: encrypted,
+    );
   }
 
   /// Analyzes a single field and returns column information.
-  ColumnInfo _analyzeColumn(FieldElement field) {
-    return _analyzeElement(element: field, name: field.name!, type: field.type);
+  ColumnInfo _analyzeColumn(FieldElement field, {required bool encrypted}) {
+    return _analyzeElement(
+      element: field,
+      name: field.name!,
+      type: field.type,
+      tableIsEncrypted: encrypted,
+    );
   }
 
   ColumnInfo _analyzeElement({
     required Element element,
     required String name,
     required DartType type,
+    required bool tableIsEncrypted,
   }) {
     final fieldName = name;
     final dartType = type;
@@ -389,6 +413,16 @@ class TableAnalyzer {
     // Check if this is a JSON field
     final isJsonField = _isJsonField(element);
 
+    final isEncrypted = _isEncrypted(
+      element,
+      name,
+      tableIsEncrypted: tableIsEncrypted,
+      isPrimaryKey: isPrimaryKey,
+      isForeignKey: foreignKeyInfo != null,
+      isUnique: isUnique,
+      hasDefault: defaultValue != null,
+    );
+
     return ColumnInfo(
       dartName: fieldName,
       sqlName: columnName,
@@ -408,7 +442,67 @@ class TableAnalyzer {
       converterExpression: converter?.expression,
       converterStorageType: converter?.storageType,
       isJsonField: isJsonField,
+      isEncrypted: isEncrypted,
     );
+  }
+
+  /// Whether a field is stored encrypted. Keys of an encrypted table are not.
+  bool _isEncrypted(
+    Element element,
+    String name, {
+    required bool tableIsEncrypted,
+    required bool isPrimaryKey,
+    required bool isForeignKey,
+    required bool isUnique,
+    required bool hasDefault,
+  }) {
+    final annotation = _encryptedChecker.firstAnnotationOf(element);
+    final requested = annotation == null
+        ? null
+        : ConstantReader(annotation).read('enabled').boolValue;
+    if (requested == null && (isPrimaryKey || isForeignKey)) return false;
+    if (!(requested ?? tableIsEncrypted)) return false;
+
+    final reason = isPrimaryKey
+        ? 'is the primary key'
+        : isForeignKey
+        ? 'is a foreign key'
+        : isUnique
+        ? 'is unique'
+        : hasDefault
+        ? 'has a defaultValue'
+        : null;
+    if (reason == null) return true;
+    throw InvalidGenerationSourceError(
+      'Field "$name" cannot be encrypted because it $reason, which SQLite '
+      'handles itself and cannot do with encrypted values.',
+      element: element,
+      todo: requested == null
+          ? 'Mark it with @Encrypted(false) to keep it readable in this '
+                'encrypted table, or change it.'
+          : 'Remove @Encrypted() or change the field.',
+    );
+  }
+
+  void _rejectEncryptedIndexes(
+    _ColumnAnalysis analysis,
+    List<IndexInfo> indexes,
+  ) {
+    for (final column in analysis.columns) {
+      if (!column.isEncrypted) continue;
+      for (final index in indexes) {
+        if (!index.columns.contains(column.sqlName)) continue;
+        throw InvalidGenerationSourceError(
+          'Field "${column.dartName}" cannot be encrypted because the index '
+          '"${index.name}" contains it. Equal values look different once '
+          'encrypted, so an index on them is useless.',
+          element: analysis.elements[column.dartName],
+          todo:
+              'Remove the index, or keep the field readable with '
+              '@Encrypted(false).',
+        );
+      }
+    }
   }
 
   /// Checks if a field is ignored.

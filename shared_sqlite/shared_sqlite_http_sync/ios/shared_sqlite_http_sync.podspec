@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'shared_sqlite_http_sync'
-  s.version          = '0.2.0'
+  s.version          = '0.3.0'
   s.summary          = 'Syncs shared_sqlite tables with a REST API'
   s.description      = <<-DESC
   Keeps shared_sqlite tables in sync with a REST API, in both directions.

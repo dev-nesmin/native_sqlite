@@ -37,7 +37,9 @@ class SchemaSnapshotHelper {
     return ColumnSchemaSnapshot(
       dartName: column.dartName,
       name: column.sqlName,
-      type: column.sqlType.sqlName, // Use sqlName from SqlType enum
+      type: column.isEncrypted
+          ? '${column.sqlType.sqlName}${ColumnSchemaSnapshot.encryptedSuffix}'
+          : column.sqlType.sqlName,
       nullable: column.isNullable,
       primaryKey: column.isPrimaryKey,
       autoIncrement: column.isAutoIncrement,

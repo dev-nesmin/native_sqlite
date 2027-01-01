@@ -20,7 +20,7 @@ class QueryBuilderGenerator {
       '/// Regenerate with `flutter pub run build_runner build` after changing the model.',
     );
     buffer.writeln('class $queryClassName {');
-    buffer.writeln('  final SharedSqliteDatabase _database;');
+    buffer.writeln('  final SharedSqliteExecutor _database;');
     buffer.writeln('  final List<String> _whereConditions = [];');
     buffer.writeln('  final List<Object?> _whereArgs = [];');
     buffer.writeln('  final List<String> _orderBy = [];');
@@ -37,6 +37,7 @@ class QueryBuilderGenerator {
 
     // Generate sort methods for each column
     for (final column in table.columns) {
+      if (column.isEncrypted) continue;
       _generateSortMethods(buffer, column, queryClassName);
     }
 
@@ -65,7 +66,10 @@ class QueryBuilderGenerator {
     final sqlName = quoteSqlIdentifier(column.sqlName);
     final dartType = column.dartType;
 
-    if (TypeUtils.isString(dartType)) {
+    if (column.isEncrypted) {
+      // Equal values look different once encrypted, so SQLite can only tell
+      // whether there is a value.
+    } else if (TypeUtils.isString(dartType)) {
       _generateStringFilters(
         buffer,
         fieldName,
@@ -509,9 +513,7 @@ class QueryBuilderGenerator {
     buffer.writeln(
       '    final result = await _database.query(sql, _whereArgs);',
     );
-    buffer.writeln(
-      '    return result.toMapList().map(${table.rowMapperName}).toList();',
-    );
+    buffer.writeln('    return ${table.mappedRows('_database')};');
     buffer.writeln('  }');
     buffer.writeln();
 
@@ -523,7 +525,7 @@ class QueryBuilderGenerator {
     buffer.writeln('      _buildQuery(limitOverride: 1),');
     buffer.writeln('      _whereArgs,');
     buffer.writeln('    );');
-    buffer.writeln('    final rows = result.toMapList();');
+    buffer.writeln('    final rows = ${table.rowsExpression('_database')};');
     buffer.writeln(
       '    return rows.isEmpty ? null : ${table.rowMapperName}(rows.first);',
     );
@@ -549,6 +551,31 @@ class QueryBuilderGenerator {
     );
     buffer.writeln('  }');
     buffer.writeln();
+
+    _generateAggregates(buffer, table);
+
+    buffer.writeln('''
+  /// Emits the matching records now and again whenever they change.
+  ///
+  /// Later changes to this builder don't affect the stream. Throws a
+  /// [StateError] in a transaction. See [SharedSqliteDatabase.watch].
+  Stream<List<$className>> watch({
+    Duration pollInterval = const Duration(milliseconds: 500),
+  }) {
+    final database = _database;
+    if (database is! SharedSqliteDatabase) {
+      throw StateError('Watch the database, not a transaction.');
+    }
+    return database
+        .watch(
+          toSql(),
+          const ['${table.sqlName}'],
+          arguments: arguments,
+          pollInterval: pollInterval,
+        )
+        .${table.encryptedColumns.isEmpty ? 'map((result)' : 'asyncMap((result) async'} => ${table.mappedRows('database')});
+  }
+''');
 
     buffer.writeln('  /// Delete all matching records.');
     buffer.writeln('  ///');
@@ -579,6 +606,86 @@ class QueryBuilderGenerator {
     buffer.writeln('    );');
     buffer.writeln('  }');
     buffer.writeln();
+  }
+
+  /// Generates sum, average, smallest and largest value where they make sense.
+  void _generateAggregates(StringBuffer buffer, TableInfo table) {
+    var used = false;
+    for (final column in table.columns) {
+      if (column.isEncrypted ||
+          column.isPrimaryKey ||
+          column.hasForeignKey ||
+          column.hasConverter ||
+          column.isJsonField) {
+        continue;
+      }
+      final field = column.dartName;
+      final type = TypeUtils.getBaseTypeName(column.dartType);
+      final isDate = TypeUtils.isDateTime(column.dartType);
+      final isNumber =
+          TypeUtils.isInt(column.dartType) ||
+          TypeUtils.isDouble(column.dartType) ||
+          TypeUtils.isNum(column.dartType);
+      if (!isDate && !isNumber) continue;
+      used = true;
+
+      final suffix = NamingUtils.toPascalCase(field);
+      String call(String function) =>
+          "await _aggregate('$function', "
+          "'${quoteSqlIdentifier(column.sqlName)}')";
+      final convert = switch (type) {
+        'int' => '.toInt()',
+        'double' => '.toDouble()',
+        _ => '',
+      };
+      if (isNumber) {
+        buffer.writeln('''
+  /// Adds up $field of the matching records, which is 0 if there are none.
+  Future<$type> sum$suffix() async => (${call('SUM')} ?? 0)$convert;
+
+  /// The average $field of the matching records, or null if there is none.
+  Future<double?> avg$suffix() async => (${call('AVG')})?.toDouble();
+''');
+      }
+      for (final (name, function, adjective) in [
+        ('min', 'MIN', isDate ? 'earliest' : 'smallest'),
+        ('max', 'MAX', isDate ? 'latest' : 'largest'),
+      ]) {
+        buffer.writeln(
+          '  /// The $adjective $field of the matching records, '
+          'or null if there is none.',
+        );
+        if (isDate) {
+          buffer.writeln('''
+  Future<DateTime?> $name$suffix() async {
+    final millis = ${call(function)};
+    return millis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+  }
+''');
+        } else {
+          final result = convert.isEmpty ? '' : '?$convert';
+          buffer.writeln(
+            convert.isEmpty
+                ? '  Future<$type?> $name$suffix() async => ${call(function)};'
+                : '  Future<$type?> $name$suffix() async => (${call(function)})$result;',
+          );
+          buffer.writeln();
+        }
+      }
+    }
+    if (!used) return;
+    buffer.writeln('''
+  /// Like [findAll], this honors a limit and offset.
+  Future<num?> _aggregate(String function, String column) async {
+    final result = await _database.query(
+      'SELECT \$function(\$column) FROM (\${_buildQuery(columns: column)})',
+      _whereArgs,
+    );
+    return result.rows.single.single as num?;
+  }
+''');
   }
 
   void _generateHelperMethods(StringBuffer buffer, TableInfo table) {
