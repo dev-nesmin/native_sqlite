@@ -1,3 +1,8 @@
+## 0.3.0
+
+- Generate Dart, Kotlin and Swift code for encrypted tables and fields.
+- Reject turning encryption on or off for an existing table or field.
+
 ## 0.2.0
 
 - Generate `XxxSchema.sync`, which sets up a table in shared_sqlite_http_sync.

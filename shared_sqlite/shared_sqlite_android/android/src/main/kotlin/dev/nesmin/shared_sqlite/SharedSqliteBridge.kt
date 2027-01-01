@@ -140,6 +140,16 @@ class SharedSqliteBridge(private val handler: SharedSqliteReplyHandler) {
     fun batch(id: Long, name: String, operations: ByteArray) =
         run(id, name, waits = true) { manager.batch(name, decode(operations) as List<Map<String, Any?>>) }
 
+    fun encryptValues(id: Long, name: String, values: ByteArray) =
+        run(id, name) { decodeList(values)?.map(manager.cipher::encrypt) }
+
+    fun decryptValues(id: Long, name: String, values: ByteArray) = run(id, name) {
+        mapOf(
+            "columns" to emptyList<String>(),
+            "rows" to listOf(decodeList(values)?.map(manager.cipher::decrypt)),
+        )
+    }
+
     fun getDatabasePath(id: Long, name: String, directory: String?) =
         run(id, name) { manager.getDatabasePath(name, directory) }
 

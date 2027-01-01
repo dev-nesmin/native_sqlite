@@ -197,6 +197,18 @@ class SharedSqliteAndroid extends NativeBridgePlatform {
   );
 
   @override
+  void sendEncryptValues(int id, String name, Uint8List values) => using(
+    (arena) =>
+        _bridge.encryptValues(id, name.toJava(arena), values.toJava(arena)),
+  );
+
+  @override
+  void sendDecryptValues(int id, String name, Uint8List values) => using(
+    (arena) =>
+        _bridge.decryptValues(id, name.toJava(arena), values.toJava(arena)),
+  );
+
+  @override
   void sendGetDatabasePath(
     int id,
     String name,

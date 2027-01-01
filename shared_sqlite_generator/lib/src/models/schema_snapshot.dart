@@ -215,6 +215,21 @@ class ColumnSchemaSnapshot {
     this.enumValues,
   });
 
+  /// Follows the SQL type of a column whose values are stored encrypted.
+  ///
+  /// SQLite derives a column's affinity from the type name and never converts
+  /// BLOBs, so the addition changes nothing for it. It tells tools that only
+  /// see the database what the column contains.
+  static const encryptedSuffix = ' ENCRYPTED';
+
+  /// Whether the values of this column are stored encrypted.
+  bool get isEncrypted => type.endsWith(encryptedSuffix);
+
+  /// The SQL type of the values themselves.
+  String get valueType => isEncrypted
+      ? type.substring(0, type.length - encryptedSuffix.length)
+      : type;
+
   /// Whether this column stores a Dart enum.
   bool get isEnum => enumValues != null;
 

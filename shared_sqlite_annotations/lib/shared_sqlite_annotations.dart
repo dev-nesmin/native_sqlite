@@ -9,5 +9,6 @@ export 'src/foreign_key.dart';
 export 'src/index.dart';
 export 'src/ignore.dart';
 export 'src/json_field.dart';
+export 'src/encrypted.dart';
 export 'src/enum.dart';
 export 'src/type_converter.dart';

@@ -47,6 +47,7 @@ final class HttpSyncEngine {
     private let tables: [Table]
     private let keepServer: Bool
     private let params: Json
+    private let cipher: SharedSqliteCipher
     private var db: Connection!
     private var session: URLSession!
 
@@ -61,6 +62,7 @@ final class HttpSyncEngine {
         tables = plan.tables.map(Table.init)
         keepServer = plan.flag("keepServer")
         params = plan.values["params"] as? Json ?? [:]
+        cipher = SharedSqliteCipher(appGroup: plan.values["iosAppGroup"] as? String)
     }
 
     /// Ends the running sync of `plan`; its changes stay queued.
@@ -361,6 +363,14 @@ final class HttpSyncEngine {
         if !table.serverIds { body[table.idField] = entry["local_id"]! }
         for column in table.columns {
             var value = row[column.name]
+            if column.encryptedType != nil {
+                do {
+                    value = try cipher.decrypt(value)
+                } catch let error as NSError where error.code == SharedSqliteCipher.unreadableValue {
+                    try fail(entry, error.localizedDescription)
+                    return nil
+                }
+            }
             if let localParent = value, let parent = column.parent {
                 value = try db.query(
                     "SELECT remote_id FROM \(Self.rowsTable) WHERE tbl = ? AND local_id = ?",
@@ -368,7 +378,14 @@ final class HttpSyncEngine {
                 ).first?["remote_id"]
                 if value == nil { return nil }
             }
-            body[column.field] = try Self.toJson(value, column.type)
+            do {
+                body[column.field] = try Self.toJson(value, column.type)
+            } catch {
+                // Errors are stored unencrypted and can contain the value.
+                if column.encryptedType == nil { throw error }
+                try fail(entry, "'\(column.field)' cannot be converted to JSON.")
+                return nil
+            }
         }
         return body
     }
@@ -526,7 +543,14 @@ final class HttpSyncEngine {
         var values: [Any?] = []
         for column in table.columns {
             guard let json = item[column.field] else { continue }
-            var value = try Self.fromJson(json, column.type)
+            var value: Any?
+            do {
+                value = try Self.fromJson(json, column.type)
+            } catch {
+                // Errors are stored unencrypted and can contain the value.
+                if column.encryptedType == nil { throw error }
+                throw BadAnswer("'\(column.field)' has a value that cannot be used.")
+            }
             if let remoteParent = value, let parent = column.parent {
                 value = try db.query(
                     "SELECT local_id FROM \(Self.rowsTable) WHERE tbl = ? AND remote_id = ?",
@@ -537,6 +561,9 @@ final class HttpSyncEngine {
                 }
             }
             names.append(Self.quote(column.name))
+            if let type = column.encryptedType {
+                value = try cipher.encrypt(Self.asType(value, type))
+            }
             values.append(value)
         }
         if exists, let localId {
@@ -622,6 +649,18 @@ final class HttpSyncEngine {
         if type == "date", let text = json as? String { return try millis(text) }
         if json is [Any] || json is Json { return try text(json) }
         return stored(json)
+    }
+
+    /// Converts a value for an encrypted column of `type`, as SQLite would for
+    /// a normal one.
+    private static func asType(_ value: Any?, _ type: String) -> Any? {
+        guard let value, let number = number(value) else { return value }
+        switch type {
+        case "REAL": return number
+        case "INTEGER": return value is Int64 ? value : Int64(exactly: number) ?? value
+        case "TEXT": return "\(value)"
+        default: return value
+        }
     }
 
     private static func text(_ json: Any) throws -> String {
@@ -856,6 +895,7 @@ private struct Table {
     struct Column {
         let name, field, type: String
         let parent: String?
+        let encryptedType: String?
     }
     struct Paging {
         let kind, param, sizeParam: String
@@ -907,7 +947,8 @@ private struct Table {
         columns = (json["columns"] as? [Json] ?? []).map {
             Column(
                 name: $0["name"] as? String ?? "", field: $0["field"] as? String ?? "",
-                type: $0["type"] as? String ?? "any", parent: $0["parent"] as? String
+                type: $0["type"] as? String ?? "any", parent: $0["parent"] as? String,
+                encryptedType: $0["encrypted"] as? String
             )
         }
     }

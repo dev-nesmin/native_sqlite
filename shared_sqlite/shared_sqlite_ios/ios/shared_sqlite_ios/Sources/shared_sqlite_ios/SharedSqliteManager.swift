@@ -797,6 +797,11 @@ public class SharedSqliteManager {
         }
     }
 
+    /// Encrypts and decrypts the `@Encrypted` fields of an open database.
+    public func cipher(name: String) throws -> SharedSqliteCipher {
+        SharedSqliteCipher(appGroup: try connection(named: name).config.iosAppGroup)
+    }
+
     private func connection(named name: String) throws -> ManagedConnection {
         try stateQueue.sync {
             guard let connection = connections[name] else {
@@ -1034,7 +1039,7 @@ public class SharedSqliteManager {
 
     /// Flattens nested optionals (e.g. `Any?` holding `String?`) and maps
     /// NSNull to nil.
-    private static func unwrap(_ value: Any?) -> Any? {
+    static func unwrap(_ value: Any?) -> Any? {
         guard let value = value, !(value is NSNull) else { return nil }
         let mirror = Mirror(reflecting: value)
         if mirror.displayStyle == .optional {

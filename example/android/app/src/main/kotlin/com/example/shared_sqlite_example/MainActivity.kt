@@ -264,6 +264,21 @@ class NativeDemo(private val context: Context) {
         check(tags.findById(tagId)?.label == "android-gallery-$suffix")
         passed += "Tag"
 
+        val patients = PatientHelper(database)
+        val patient = Patient(
+            fullName = "Native Patient $suffix",
+            city = "Ankara",
+            birthDate = Instant.ofEpochMilli(now.toEpochMilli()),
+            weight = 71.5,
+            isInsured = true,
+            allergies = "[\"pollen\"]",
+        )
+        val patientId = patients.insertBatch(listOf(patient)).single()
+        check(patients.findById(patientId)?.copy(id = null) == patient)
+        patients.updatePartial(patientId, mapOf(PatientSchema.FULL_NAME to "Renamed"))
+        check(patients.findById(patientId)?.fullName == "Renamed")
+        passed += "Patient"
+
         val comments = CommentHelper(database)
         val parentId = comments.insert(Comment(body = "Native parent $suffix"))
         val childId = comments.insert(Comment(parentId = parentId, body = "Native child $suffix"))

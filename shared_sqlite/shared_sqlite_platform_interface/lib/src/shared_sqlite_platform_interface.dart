@@ -195,6 +195,23 @@ abstract class SharedSqlitePlatform extends PlatformInterface {
     throw UnimplementedError('executeBatch() has not been implemented.');
   }
 
+  /// Encrypts [values] of the open database [databaseName] for storage.
+  ///
+  /// Each value is an [int], [double], [String] or [Uint8List].
+  Future<List<Object?>> encryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) async => throw UnsupportedError(_noEncryption);
+
+  /// Reverses [encryptValues].
+  Future<List<Object?>> decryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) async => throw UnsupportedError(_noEncryption);
+
+  static const _noEncryption =
+      'Encrypted fields are only supported on Android and iOS.';
+
   /// Gets the database path for a given database name.
   Future<String> getDatabasePath(
     String databaseName, {

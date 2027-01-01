@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "schemas": [
     {
       "sourcePath": "lib/models/advanced.dart",
@@ -673,6 +673,108 @@
       "hash": "ac9195fc6537bec2"
     },
     {
+      "sourcePath": "lib/models/patient.dart",
+      "className": "Patient",
+      "tableName": "patients",
+      "columns": [
+        {
+          "dartName": "id",
+          "name": "id",
+          "type": "INTEGER",
+          "nullable": true,
+          "primaryKey": true,
+          "autoIncrement": true,
+          "unique": false,
+          "isJsonField": false,
+          "hasConverter": false,
+          "dartType": "int?"
+        },
+        {
+          "dartName": "fullName",
+          "name": "full_name",
+          "type": "TEXT ENCRYPTED",
+          "nullable": false,
+          "primaryKey": false,
+          "autoIncrement": false,
+          "unique": false,
+          "isJsonField": false,
+          "hasConverter": false,
+          "dartType": "String"
+        },
+        {
+          "dartName": "city",
+          "name": "city",
+          "type": "TEXT",
+          "nullable": false,
+          "primaryKey": false,
+          "autoIncrement": false,
+          "unique": false,
+          "isJsonField": false,
+          "hasConverter": false,
+          "dartType": "String"
+        },
+        {
+          "dartName": "birthDate",
+          "name": "birth_date",
+          "type": "INTEGER ENCRYPTED",
+          "nullable": false,
+          "primaryKey": false,
+          "autoIncrement": false,
+          "unique": false,
+          "isJsonField": false,
+          "hasConverter": false,
+          "dartType": "DateTime"
+        },
+        {
+          "dartName": "weight",
+          "name": "weight",
+          "type": "REAL ENCRYPTED",
+          "nullable": true,
+          "primaryKey": false,
+          "autoIncrement": false,
+          "unique": false,
+          "isJsonField": false,
+          "hasConverter": false,
+          "dartType": "double?"
+        },
+        {
+          "dartName": "isInsured",
+          "name": "is_insured",
+          "type": "INTEGER ENCRYPTED",
+          "nullable": false,
+          "primaryKey": false,
+          "autoIncrement": false,
+          "unique": false,
+          "isJsonField": false,
+          "hasConverter": false,
+          "dartType": "bool"
+        },
+        {
+          "dartName": "allergies",
+          "name": "allergies",
+          "type": "TEXT ENCRYPTED",
+          "nullable": false,
+          "primaryKey": false,
+          "autoIncrement": false,
+          "unique": false,
+          "isJsonField": true,
+          "hasConverter": false,
+          "dartType": "List<String>"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "city"
+          ],
+          "unique": false,
+          "name": "idx_patients_city"
+        }
+      ],
+      "version": 1,
+      "hash": "4d99b96468400015"
+    },
+    {
       "sourcePath": "lib/models/product.dart",
       "className": "Product",
       "tableName": "products",
@@ -1278,11 +1380,11 @@
   "migrationFormat": 2,
   "migrations": [
     {
-      "tableName": "sync_events",
-      "className": "SyncEvent",
+      "tableName": "patients",
+      "className": "Patient",
       "sql": [
-        "CREATE TABLE \"sync_events\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"source\" TEXT NOT NULL, \"message\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL)",
-        "CREATE INDEX \"idx_sync_events_created_at\" ON \"sync_events\" (\"created_at\")"
+        "CREATE TABLE \"patients\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"full_name\" TEXT ENCRYPTED NOT NULL, \"city\" TEXT NOT NULL, \"birth_date\" INTEGER ENCRYPTED NOT NULL, \"weight\" REAL ENCRYPTED, \"is_insured\" INTEGER ENCRYPTED NOT NULL, \"allergies\" TEXT ENCRYPTED NOT NULL)",
+        "CREATE INDEX \"idx_patients_city\" ON \"patients\" (\"city\")"
       ],
       "summary": "Created table"
     }

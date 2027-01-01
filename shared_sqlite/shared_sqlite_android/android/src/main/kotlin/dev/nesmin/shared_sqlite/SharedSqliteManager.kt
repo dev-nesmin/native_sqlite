@@ -472,6 +472,9 @@ open class SharedSqliteManager {
         appContext = context.applicationContext
     }
 
+    /** Encrypts and decrypts the values of `@Encrypted` fields. */
+    val cipher: SharedSqliteCipher by lazy { SharedSqliteCipher(requireAppContext()) }
+
     private fun requireAppContext(): Context {
         check(::appContext.isInitialized) {
             "SharedSqliteManager is not initialized. Call initialize(applicationContext) before opening, locating, or deleting a database."

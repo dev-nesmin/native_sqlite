@@ -12,6 +12,7 @@ import '../models/demo_enums.dart';
 import '../models/freezed_advanced.dart';
 import '../models/note.dart';
 import '../models/order.dart';
+import '../models/patient.dart';
 import '../models/product.dart';
 import '../models/profile.dart';
 import '../models/sync_event.dart';
@@ -24,11 +25,22 @@ class DatabaseMaintenanceService {
   final SharedSqliteDatabase database;
 
   /// Inserts a related sample set covering every generated table atomically.
+  /// Only phones support the encrypted `patients` table.
   Future<Map<String, int>> generateSampleData({
     bool forceFailure = false,
   }) async {
     final suffix = DateTime.now().microsecondsSinceEpoch.toString();
     final now = DateTime.now().millisecondsSinceEpoch;
+
+    final patient = Patient.isSupported
+        ? await database.encryptRow({
+            PatientSchema.FULL_NAME: 'Sample Patient $suffix',
+            PatientSchema.CITY: 'Istanbul',
+            PatientSchema.BIRTH_DATE: now,
+            PatientSchema.IS_INSURED: 1,
+            PatientSchema.ALLERGIES: SharedSqliteCodec.jsonEncode(['pollen']),
+          }, PatientSchema.encryptedColumns)
+        : null;
 
     return database.transaction((transaction) async {
       final counts = <String, int>{
@@ -163,6 +175,11 @@ class DatabaseMaintenanceService {
         SyncEventSchema.CREATED_AT: now,
       });
       counts[SyncEventSchema.tableName] = 1;
+
+      if (patient != null) {
+        await transaction.insert(PatientSchema.tableName, patient);
+        counts[PatientSchema.tableName] = 1;
+      }
 
       if (forceFailure) throw StateError('Forced sample-data rollback');
       return counts;

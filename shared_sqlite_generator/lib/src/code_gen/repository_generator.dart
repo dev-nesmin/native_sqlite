@@ -62,6 +62,22 @@ class RepositoryGenerator {
     return buffer.toString();
   }
 
+  void _openValues(StringBuffer buffer, TableInfo table) {
+    buffer.writeln(
+      table.encryptedColumns.isEmpty
+          ? '      {'
+          : '      await database.encryptRow({',
+    );
+  }
+
+  void _closeValues(StringBuffer buffer, TableInfo table) {
+    buffer.writeln(
+      table.encryptedColumns.isEmpty
+          ? '      },'
+          : '      }, ${table.schemaClassName}.encryptedColumns),',
+    );
+  }
+
   /// Generates the insert method.
   void _generateInsertMethod(StringBuffer buffer, TableInfo table) {
     String returnType;
@@ -91,7 +107,7 @@ class RepositoryGenerator {
         : '    final rowId = await';
     buffer.writeln('$insertPrefix database.insert(');
     buffer.writeln("      '${table.sqlName}',");
-    buffer.writeln('      {');
+    _openValues(buffer, table);
 
     // UUID primary keys are inserted; SQLite assigns a null
     // auto-increment key.
@@ -109,7 +125,7 @@ class RepositoryGenerator {
       buffer.writeln("        '${column.sqlName}': $value,");
     }
 
-    buffer.writeln('      },');
+    _closeValues(buffer, table);
     buffer.writeln('    );');
 
     if (pk != null && pk.useLocalUuid) {
@@ -142,7 +158,7 @@ class RepositoryGenerator {
     buffer.writeln('      [id],');
     buffer.writeln('    );');
     buffer.writeln();
-    buffer.writeln('    final rows = result.toMapList();');
+    buffer.writeln('    final rows = ${table.rowsExpression('database')};');
     buffer.writeln('    if (rows.isEmpty) return null;');
     buffer.writeln();
     buffer.writeln('    return ${table.rowMapperName}(rows.first);');
@@ -158,9 +174,7 @@ class RepositoryGenerator {
     buffer.writeln("      'SELECT * FROM $quotedTable',");
     buffer.writeln('    );');
     buffer.writeln();
-    buffer.writeln(
-      '    return result.toMapList().map(${table.rowMapperName}).toList();',
-    );
+    buffer.writeln('    return ${table.mappedRows('database')};');
     buffer.writeln('  }');
   }
 
@@ -176,14 +190,14 @@ class RepositoryGenerator {
     buffer.writeln('  Future<int> update(${table.dartName} entity) async {');
     buffer.writeln('    return database.update(');
     buffer.writeln("      '${table.sqlName}',");
-    buffer.writeln('      {');
+    _openValues(buffer, table);
 
     for (final column in table.nonPrimaryColumns) {
       final value = column.serializeExpression('entity.${column.dartName}');
       buffer.writeln("        '${column.sqlName}': $value,");
     }
 
-    buffer.writeln('      },');
+    _closeValues(buffer, table);
     buffer.writeln("      where: '$quotedPrimaryKey = ?',");
     buffer.writeln('      whereArgs: [entity.${pk.dartName}],');
     buffer.writeln('    );');
@@ -247,9 +261,7 @@ class RepositoryGenerator {
       '  Future<List<${table.dartName}>> query(String sql, [List<Object?>? arguments]) async {',
     );
     buffer.writeln('    final result = await database.query(sql, arguments);');
-    buffer.writeln(
-      '    return result.toMapList().map(${table.rowMapperName}).toList();',
-    );
+    buffer.writeln('    return ${table.mappedRows('database')};');
     buffer.writeln('  }');
     buffer.writeln();
   }

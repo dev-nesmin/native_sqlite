@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Encrypted fields are not supported on the web and throw an `UnsupportedError`.
+
 ## 0.2.0
 
 - **Breaking:** require `sqlite3` 3.9.2 or newer. Replace `web/sqlite3.wasm` with the file that matches the `sqlite3` version in your `pubspec.lock`. Existing data is kept.

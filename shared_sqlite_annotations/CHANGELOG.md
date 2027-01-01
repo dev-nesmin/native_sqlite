@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Add `@Encrypted()` and `DbTable.encrypted`. Encryption can't be turned on or off for an existing table or field.
+
 ## 0.2.0
 
 - Update to shared_sqlite 0.2.0.

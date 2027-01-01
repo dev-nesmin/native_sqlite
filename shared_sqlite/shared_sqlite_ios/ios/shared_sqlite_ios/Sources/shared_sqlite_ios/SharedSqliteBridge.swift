@@ -142,6 +142,23 @@ public final class SharedSqliteBridge: NSObject {
         }
     }
 
+    @objc public func encryptValues(id: Int64, name: String, values: Data) {
+        run(id, name) {
+            let cipher = try Self.manager.cipher(name: name)
+            return try (Self.decodeList(values) ?? []).map { value -> Any in
+                try cipher.encrypt(value).map(FlutterStandardTypedData.init(bytes:)) ?? NSNull()
+            }
+        }
+    }
+
+    @objc public func decryptValues(id: Int64, name: String, values: Data) {
+        run(id, name) {
+            let cipher = try Self.manager.cipher(name: name)
+            let row = try (Self.decodeList(values) ?? []).map(cipher.decrypt)
+            return Self.queryReply(["columns": [String](), "rows": [row]])
+        }
+    }
+
     @objc public func getDatabasePath(id: Int64, name: String, directory: String?,
                                       iosAppGroup: String?) {
         run(id, name) {

@@ -37,6 +37,7 @@ class QueryBuilderGenerator {
 
     // Generate sort methods for each column
     for (final column in table.columns) {
+      if (column.isEncrypted) continue;
       _generateSortMethods(buffer, column, queryClassName);
     }
 
@@ -65,7 +66,10 @@ class QueryBuilderGenerator {
     final sqlName = quoteSqlIdentifier(column.sqlName);
     final dartType = column.dartType;
 
-    if (TypeUtils.isString(dartType)) {
+    if (column.isEncrypted) {
+      // Equal values look different once encrypted, so SQLite can only tell
+      // whether there is a value.
+    } else if (TypeUtils.isString(dartType)) {
       _generateStringFilters(
         buffer,
         fieldName,
@@ -509,9 +513,7 @@ class QueryBuilderGenerator {
     buffer.writeln(
       '    final result = await _database.query(sql, _whereArgs);',
     );
-    buffer.writeln(
-      '    return result.toMapList().map(${table.rowMapperName}).toList();',
-    );
+    buffer.writeln('    return ${table.mappedRows('_database')};');
     buffer.writeln('  }');
     buffer.writeln();
 
@@ -523,7 +525,7 @@ class QueryBuilderGenerator {
     buffer.writeln('      _buildQuery(limitOverride: 1),');
     buffer.writeln('      _whereArgs,');
     buffer.writeln('    );');
-    buffer.writeln('    final rows = result.toMapList();');
+    buffer.writeln('    final rows = ${table.rowsExpression('_database')};');
     buffer.writeln(
       '    return rows.isEmpty ? null : ${table.rowMapperName}(rows.first);',
     );

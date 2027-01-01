@@ -23,8 +23,8 @@ the plugin makes the API calls.
 
 ```yaml
 dependencies:
-  shared_sqlite: ^0.2.0
-  shared_sqlite_http_sync: ^0.2.0
+  shared_sqlite: ^0.3.0
+  shared_sqlite_http_sync: ^0.3.0
 ```
 
 ```dart
@@ -317,6 +317,11 @@ HttpSync.shared.sync(name: "my_app")
   `allowInsecureHttp` for development.
 - Tokens and headers are stored encrypted with the Android Keystore or in the
   iOS Keychain. On the web, Windows and Linux they stay in memory.
+- [Encrypted fields](https://pub.dev/packages/shared_sqlite#encrypted-tables-and-fields)
+  are decrypted before they are sent, so your server gets normal JSON over
+  `https`, and encrypted again when they are fetched. The sync keeps the newest
+  value of the `since` field and the first 200 characters of an error answer
+  unencrypted, so neither should contain sensitive data.
 - Redirects are not followed, because they could send your token elsewhere.
 
 ## Limits

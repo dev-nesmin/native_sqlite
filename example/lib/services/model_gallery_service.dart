@@ -12,6 +12,7 @@ import '../models/demo_enums.dart';
 import '../models/freezed_advanced.dart';
 import '../models/note.dart';
 import '../models/order.dart';
+import '../models/patient.dart';
 import '../models/product.dart';
 import '../models/profile.dart';
 import '../models/sync_event.dart';
@@ -263,6 +264,39 @@ class ModelGalleryService {
               raw.rows.single.single == 'gallery-$suffix';
         },
       ),
+      await _check('Patient', 'encrypted table on Android and iOS', () async {
+        final repository = PatientRepository(database);
+        final patient = Patient(
+          fullName: 'Gallery Patient $suffix',
+          city: 'Istanbul',
+          birthDate: instant,
+          weight: 71.5,
+          isInsured: true,
+          allergies: const ['pollen'],
+        );
+        if (!Patient.isSupported) {
+          try {
+            await repository.insert(patient);
+            return false;
+          } on UnsupportedError {
+            return true;
+          }
+        }
+        final id = await repository.insert(patient);
+        final saved = await repository.findById(id);
+        final raw = await database.query(
+          'SELECT "full_name", "city" FROM "patients" WHERE "id" = ?',
+          [id],
+        );
+        return saved?.fullName == 'Gallery Patient $suffix' &&
+            saved?.birthDate.millisecondsSinceEpoch ==
+                instant.millisecondsSinceEpoch &&
+            saved?.weight == 71.5 &&
+            saved?.isInsured == true &&
+            saved?.allergies.single == 'pollen' &&
+            raw.rows.single[0] is Uint8List &&
+            raw.rows.single[1] == 'Istanbul';
+      }),
       await _check(
         'Comment',
         'nullable self-reference with ON DELETE SET NULL',

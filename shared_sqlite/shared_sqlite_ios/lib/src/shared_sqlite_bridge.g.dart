@@ -346,6 +346,24 @@ extension SharedSqliteBridge$Methods on SharedSqliteBridge {
     );
   }
 
+  /// decryptValuesWithId:name:values:
+  void decryptValuesWithId(
+    int id, {
+    required objc.NSString name,
+    required objc.NSData values,
+  }) {
+    final _$$ref = object$.ref;
+    final _$$ref$1 = name.ref;
+    final _$$ref$2 = values.ref;
+    _objc_msgSend_uf2ljv(
+      _$$ref.pointer,
+      _sel_decryptValuesWithId_name_values_,
+      id,
+      _$$ref$1.pointer,
+      _$$ref$2.pointer,
+    );
+  }
+
   /// deleteDatabaseWithId:name:directory:iosAppGroup:
   void deleteDatabaseWithId(
     int id, {
@@ -391,6 +409,24 @@ extension SharedSqliteBridge$Methods on SharedSqliteBridge {
       _$$ref$3?.pointer ?? ffi.nullptr,
       _$$ref$4?.pointer ?? ffi.nullptr,
       _$$ref$5?.pointer ?? ffi.nullptr,
+    );
+  }
+
+  /// encryptValuesWithId:name:values:
+  void encryptValuesWithId(
+    int id, {
+    required objc.NSString name,
+    required objc.NSData values,
+  }) {
+    final _$$ref = object$.ref;
+    final _$$ref$1 = name.ref;
+    final _$$ref$2 = values.ref;
+    _objc_msgSend_uf2ljv(
+      _$$ref.pointer,
+      _sel_encryptValuesWithId_name_values_,
+      id,
+      _$$ref$1.pointer,
+      _$$ref$2.pointer,
     );
   }
 
@@ -1056,12 +1092,18 @@ late final _sel_closeDatabaseWithId_name_ = objc.registerName(
 );
 late final _sel_databaseExistsWithId_name_directory_iosAppGroup_ = objc
     .registerName("databaseExistsWithId:name:directory:iosAppGroup:");
+late final _sel_decryptValuesWithId_name_values_ = objc.registerName(
+  "decryptValuesWithId:name:values:",
+);
 late final _sel_deleteDatabaseWithId_name_directory_iosAppGroup_ = objc
     .registerName("deleteDatabaseWithId:name:directory:iosAppGroup:");
 late final _sel_deleteWithId_name_table_whereClause_whereArgs_transactionId_ =
     objc.registerName(
       "deleteWithId:name:table:whereClause:whereArgs:transactionId:",
     );
+late final _sel_encryptValuesWithId_name_values_ = objc.registerName(
+  "encryptValuesWithId:name:values:",
+);
 late final _sel_endTransactionWithId_name_transactionId_commit_ = objc
     .registerName("endTransactionWithId:name:transactionId:commit:");
 late final _sel_executeInsertWithId_name_sql_arguments_transactionId_ = objc

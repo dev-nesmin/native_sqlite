@@ -15,6 +15,22 @@ final class SharedSqliteDesktop extends SharedSqliteFfi {
   SharedSqliteDesktop({String? directory})
     : super(directory: directory ?? defaultDirectory.path);
 
+  // The inherited methods only imitate encryption, for tests.
+  @override
+  Future<List<Object?>> encryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) async => throw UnsupportedError(_noEncryption);
+
+  @override
+  Future<List<Object?>> decryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) async => throw UnsupportedError(_noEncryption);
+
+  static const _noEncryption =
+      'Encrypted fields are only supported on Android and iOS.';
+
   /// Default persistent directory used by the desktop implementation.
   ///
   /// It is named after the app's executable, so different apps of one user do

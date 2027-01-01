@@ -1,6 +1,6 @@
 name: shared_sqlite_ios
 description: "iOS implementation of shared_sqlite using system SQLite, with shared Swift and Flutter access, migrations, transactions, and batch operations."
-version: 0.2.0
+version: 0.3.0
 homepage: https://nesmin.dev
 repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite_ios
 issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
@@ -30,7 +30,7 @@ dependencies:
   hooks: ^2.2.0
   native_toolchain_c: ^0.19.7
   objective_c: ^9.6.4
-  shared_sqlite_platform_interface: ^0.2.0
+  shared_sqlite_platform_interface: ^0.3.0
 
 dev_dependencies:
   flutter_test:

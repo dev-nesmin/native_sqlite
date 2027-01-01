@@ -13,7 +13,7 @@ The `build_runner` code generator for the `shared_sqlite` plugin. Processes `@Db
 
 ```yaml
 dev_dependencies:
-  shared_sqlite_generator: ^0.2.0
+  shared_sqlite_generator: ^0.3.0
   build_runner: ^2.4.0
 ```
 
@@ -437,5 +437,6 @@ Your model files (@DbTable classes)
 
 ## Known Limitations
 
+- Encryption is fixed when a column is created: turning `@DbTable(encrypted: true)` or `@Encrypted()` on or off for an existing column is an error.
 - Column renames are migrated as remove + add (the build warns that the column's data is dropped).
 - The schema file path is fixed to `lib/generated/shared_sqlite_schema.json`.

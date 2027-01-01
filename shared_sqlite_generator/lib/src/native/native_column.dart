@@ -75,7 +75,7 @@ class NativeColumn {
         column.hasConverter ||
         column.isJsonField ||
         !_knownDartTypes.contains(_baseType(column));
-    return custom ? _kindOfSqlType(column.type) : null;
+    return custom ? _kindOfSqlType(column.valueType) : null;
   }
 
   static NativeKind _kindOf(ColumnSchemaSnapshot column) {
@@ -100,7 +100,7 @@ class NativeColumn {
       case 'List<int>':
         return NativeKind.blob;
     }
-    return _kindOfSqlType(column.type);
+    return _kindOfSqlType(column.valueType);
   }
 
   static NativeKind _kindOfSqlType(String sqlType) {

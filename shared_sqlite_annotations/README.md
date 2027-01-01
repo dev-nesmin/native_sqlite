@@ -18,6 +18,7 @@ You typically do **not** need to import this package directly — it is re-expor
 | [`@EnumField`](#enumfield) | Field | Control enum storage strategy |
 | [`@UseConverter`](#useconverter) | Field | Attach a custom type converter |
 | [`@JsonField`](#jsonfield) | Field | Store field as JSON text |
+| [`@Encrypted`](#encrypted) | Field | Store field encrypted (Android and iOS) |
 | [`@Ignore`](#ignore) | Field | Exclude field from database |
 
 ---
@@ -35,6 +36,7 @@ Marks a class as a database table. Every class that should be persisted must hav
     ['created_at'],         // single-column index
   ],
   auto: true,               // optional — include in auto-generated DatabaseManager
+  encrypted: false,         // optional — store the table's fields encrypted
 )
 class Order { ... }
 ```
@@ -47,6 +49,7 @@ class Order { ... }
 | `database` | `String?` | `build.yaml` `default_database` | Logical database name, without a file extension |
 | `indexes` | `List<List<String>>?` | `null` | Non-unique indexes using Dart field or SQL column names |
 | `auto` | `bool` | `true` | When `true` the generator includes this table in `DatabaseManager` |
+| `encrypted` | `bool` | `false` | Stores every field encrypted, except keys and fields with `@Encrypted(false)`. **Can't be changed once the table exists.** |
 
 > **Note:** Set `auto: false` if you want to manage this table's schema manually (e.g. a system table that is created by native code).
 
@@ -279,6 +282,23 @@ final Address? billingAddress;
 - `Map<String, dynamic>`
 - `List<dynamic>` / `List<T>`
 - Any class with `toJson()` returning `Map<String, dynamic>` and a `fromJson(Map<String, dynamic>)` constructor
+
+---
+
+## `@Encrypted`
+
+Stores a field encrypted on Android and iOS. Generated Dart, Kotlin and Swift code encrypts and decrypts it automatically.
+
+```dart
+@Encrypted()
+final String diagnosis;
+```
+
+In a table with `@DbTable(encrypted: true)`, `@Encrypted(false)` keeps a field readable, for example to search by it.
+
+> **Decide before your first release.** An existing field or table can't become encrypted, and an encrypted one can't become normal. The generator rejects both changes.
+
+Not possible for primary keys, foreign keys, unique or indexed fields and fields with a `defaultValue`. See [Encrypted tables and fields](https://pub.dev/packages/shared_sqlite#encrypted-tables-and-fields) for all limits.
 
 ---
 

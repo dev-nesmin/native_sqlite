@@ -1,3 +1,8 @@
+## 0.3.0
+
+- Encrypted tables and fields on Android and iOS, with `@DbTable(encrypted: true)` and `@Encrypted()`. Encryption can't be turned on or off for an existing table or field. See the README for the limits.
+- Add `encryptRow` and `decryptRows` to `SharedSqliteDatabase` for your own SQL.
+
 ## 0.2.0
 
 - **Breaking:** require `sqlite3` 3.9.2 or newer. Web apps must replace `web/sqlite3.wasm` with the file that matches the `sqlite3` version in their `pubspec.lock`.

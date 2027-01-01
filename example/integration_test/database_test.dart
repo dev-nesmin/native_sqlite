@@ -15,6 +15,7 @@ import 'package:shared_sqlite_example/main.dart';
 import 'package:shared_sqlite_example/models/category.dart' as demo_category;
 import 'package:shared_sqlite_example/models/note.dart';
 import 'package:shared_sqlite_example/models/order.dart';
+import 'package:shared_sqlite_example/models/patient.dart';
 import 'package:shared_sqlite_example/models/product.dart';
 import 'package:shared_sqlite_example/models/sync_event.dart';
 import 'package:shared_sqlite_example/models/user.dart';
@@ -468,7 +469,7 @@ void main() {
     test('round-trips every gallery model through the platform', () async {
       final results = await ModelGalleryService(DatabaseManager.currentDatabase)
           .runAll();
-      expect(results, hasLength(13));
+      expect(results, hasLength(14));
       expect(
         results
             .where((result) => !result.passed)
@@ -493,6 +494,7 @@ void main() {
           'Note',
           'Attachment',
           'Tag',
+          'Patient',
           'Comment',
           'SyncEvent',
         ]),
@@ -517,7 +519,12 @@ void main() {
         final result = await DatabaseManager.currentDatabase.query(
           'SELECT COUNT(*) FROM "$table"',
         );
-        expect(result.rows.single.single as int, greaterThanOrEqualTo(2));
+        final isSupported = table != 'patients' || Patient.isSupported;
+        expect(
+          result.rows.single.single as int,
+          isSupported ? greaterThanOrEqualTo(2) : 0,
+          reason: table,
+        );
       }
 
       await DatabaseMaintenanceService.resetDatabase();

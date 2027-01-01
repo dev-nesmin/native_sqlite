@@ -232,22 +232,36 @@ Future<Map<String, Object?>> _table(
               final type => type,
             }, column['type'] as String? ?? ''),
             'parent': references[column['name']],
+            'encrypted': _encryptedType(column['type'] as String? ?? ''),
           },
     ],
   };
+}
+
+/// The type of the values in a column declared as `TEXT ENCRYPTED` or similar
+/// by shared_sqlite_generator, or null for other columns.
+String? _encryptedType(String declared) {
+  const suffix = ' ENCRYPTED';
+  final type = declared.toUpperCase();
+  return type.endsWith(suffix)
+      ? type.substring(0, type.length - suffix.length)
+      : null;
 }
 
 String _type(SyncType type, String declared) => switch (type) {
   SyncType.boolean => 'bool',
   SyncType.dateTime => 'date',
   SyncType.json => 'json',
-  SyncType.stored => declared.toUpperCase() == 'BLOB' ? 'blob' : 'any',
-  SyncType.auto => switch (declared.toUpperCase()) {
+  SyncType.stored => _valueType(declared) == 'BLOB' ? 'blob' : 'any',
+  SyncType.auto => switch (_valueType(declared)) {
     'BLOB' => 'blob',
     'BOOLEAN' || 'BOOL' => 'bool',
     _ => 'any',
   },
 };
+
+String _valueType(String declared) =>
+    _encryptedType(declared) ?? declared.toUpperCase();
 
 const _nextSeq = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM $rowsTable)';
 const _newId = 'lower(hex(randomblob(16)))';

@@ -1,4 +1,5 @@
 import Foundation
+import shared_sqlite_ios
 
 /**
  * Row decoding support for generated helpers.
@@ -32,6 +33,15 @@ struct GeneratedRow {
             throw GeneratedRowError.unexpectedValue(column: column, expected: expected, value: value)
         }
         return converted
+    }
+
+    /// A copy whose encrypted `columns` are readable.
+    func decrypted(_ columns: Set<String>, _ cipher: SharedSqliteCipher) throws -> GeneratedRow {
+        var values = values
+        for (column, index) in columnMap where columns.contains(column) {
+            values[index] = try cipher.decrypt(values[index])
+        }
+        return GeneratedRow(columnMap: columnMap, values: values)
     }
 
     /// Flattens nested optionals and maps NSNull to nil.

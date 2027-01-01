@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import dev.nesmin.shared_sqlite.SharedSqliteManager
+import dev.nesmin.shared_sqlite.UnreadableValueException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -344,13 +345,30 @@ internal class HttpSyncEngine(
         if (!table.serverIds) body.put(table.getString("idField"), entry["local_id"])
         for (column in table.columns) {
             var value = row[column.name]
+            if (column.encryptedType != null) {
+                try {
+                    value = SharedSqliteManager.Instance.cipher.decrypt(value)
+                } catch (error: UnreadableValueException) {
+                    fail(entry, error.message.orEmpty())
+                    return null
+                }
+            }
             if (value != null && !column.isNull("parent")) {
                 value = query(
                     "SELECT remote_id FROM $ROWS WHERE tbl = ? AND local_id = ?",
                     column.getString("parent"), value,
                 ).firstOrNull()?.get("remote_id") ?: return null
             }
-            body.put(column.getString("field"), toJson(value, column.getString("type")))
+            val field = column.getString("field")
+            val json = try {
+                toJson(value, column.getString("type"))
+            } catch (error: Exception) {
+                // Errors are stored unencrypted and can contain the value.
+                if (column.encryptedType == null) throw error
+                fail(entry, "'$field' cannot be converted to JSON.")
+                return null
+            }
+            body.put(field, json)
         }
         return body
     }
@@ -512,13 +530,22 @@ internal class HttpSyncEngine(
         for (column in table.columns) {
             val field = column.getString("field")
             if (!item.has(field)) continue
-            var value = fromJson(item.get(field), column.getString("type"))
+            var value = try {
+                fromJson(item.get(field), column.getString("type"))
+            } catch (error: Exception) {
+                // Errors are stored unencrypted and can contain the value.
+                if (column.encryptedType == null) throw error
+                throw BadAnswer("'$field' has a value that cannot be used.")
+            }
             if (value != null && !column.isNull("parent")) {
                 value = query(
                     "SELECT local_id FROM $ROWS WHERE tbl = ? AND remote_id = ?",
                     column.getString("parent"), value,
                 ).firstOrNull()?.get("local_id")
                     ?: throw BadAnswer("'$field' refers to an unknown row: $value.")
+            }
+            column.encryptedType?.let {
+                value = SharedSqliteManager.Instance.cipher.encrypt(asType(value, it))
             }
             values[column.name] = value
         }
@@ -592,6 +619,18 @@ internal class HttpSyncEngine(
         type == "blob" && json is String -> Base64.decode(json, Base64.DEFAULT)
         type == "date" && json is String -> parseDate(json)
         else -> value(json)
+    }
+
+    /**
+     * Converts a value for an encrypted column of [type], as SQLite would for
+     * a normal one.
+     */
+    private fun asType(value: Any?, type: String): Any? = when {
+        type == "REAL" && value is Number -> value.toDouble()
+        type == "INTEGER" && value is Double && value == value.toLong().toDouble() ->
+            value.toLong()
+        type == "TEXT" && value is Number -> value.toString()
+        else -> value
     }
 
     private fun parseDate(text: String): Long = when {
@@ -848,6 +887,8 @@ private fun quote(identifier: String) = SharedSqliteManager.quoteIdentifier(iden
 private val JSONObject.name: String get() = getString("name")
 private val JSONObject.key: String get() = quote(getString("key"))
 private val JSONObject.serverIds: Boolean get() = getBoolean("serverIds")
+private val JSONObject.encryptedType: String?
+    get() = if (isNull("encrypted")) null else getString("encrypted")
 private val JSONObject.columns: List<JSONObject> get() = getJSONArray("columns").objects()
 
 internal fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }

@@ -499,6 +499,79 @@ final class SharedSqliteDatabase {
     );
   }
 
+  /// Returns [values] with those of the encrypted [columns] encrypted.
+  ///
+  /// Generated repositories do this themselves. Use it to write a table with
+  /// encrypted fields through your own SQL, a transaction or a batch:
+  ///
+  /// ```dart
+  /// final row = await db.encryptRow({
+  ///   'city': 'Ankara',
+  ///   'diagnosis': 'Flu',
+  /// }, PatientSchema.encryptedColumns);
+  /// await db.transaction((txn) => txn.insert('patients', row));
+  /// ```
+  ///
+  /// Throws an [UnsupportedError] except on Android and iOS.
+  Future<Map<String, Object?>> encryptRow(
+    Map<String, Object?> values,
+    Set<String> columns,
+  ) async {
+    _checkOpen();
+    // SQLite ignores the case of names, so 'Diagnosis' must be found too.
+    final names = {for (final column in columns) column.toLowerCase()};
+    final present = [
+      for (final MapEntry(key: column, :value) in values.entries)
+        if (value != null && names.contains(column.toLowerCase())) column,
+    ];
+    if (present.isEmpty) return values;
+    final encrypted = await _platform.encryptValues(name, [
+      for (final column in present) values[column],
+    ]);
+    return {
+      ...values,
+      for (final (index, column) in present.indexed) column: encrypted[index],
+    };
+  }
+
+  /// Returns [rows] with the values of the encrypted [columns] decrypted.
+  ///
+  /// Columns that a query didn't select are ignored. Generated repositories do
+  /// this themselves; use it for your own queries and for [watch]:
+  ///
+  /// ```dart
+  /// final result = await db.query('SELECT diagnosis FROM patients');
+  /// final rows = await db.decryptRows(
+  ///   result.toMapList(),
+  ///   PatientSchema.encryptedColumns,
+  /// );
+  /// ```
+  ///
+  /// Throws if a value can't be decrypted, such as after restoring a backup
+  /// of another device, and an [UnsupportedError] except on Android and iOS.
+  Future<List<Map<String, Object?>>> decryptRows(
+    List<Map<String, Object?>> rows,
+    Set<String> columns,
+  ) async {
+    _checkOpen();
+    final cells = [
+      for (final (index, row) in rows.indexed)
+        for (final column in columns)
+          if (row[column] != null) (index, column),
+    ];
+    if (cells.isEmpty) return rows;
+    final values = await _platform.decryptValues(name, [
+      for (final (index, column) in cells) rows[index][column],
+    ]);
+    final decrypted = [
+      for (final row in rows) {...row},
+    ];
+    for (final (position, (index, column)) in cells.indexed) {
+      decrypted[index][column] = values[position];
+    }
+    return decrypted;
+  }
+
   /// Runs [action] atomically and commits its changes when it completes.
   ///
   /// Throwing from [action] rolls the transaction back. Calls made through

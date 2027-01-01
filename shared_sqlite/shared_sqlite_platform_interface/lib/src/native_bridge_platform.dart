@@ -152,6 +152,14 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
   @protected
   void sendBatch(int id, String name, Uint8List operations);
 
+  /// Answers with the encrypted form of each of the encoded [values].
+  @protected
+  void sendEncryptValues(int id, String name, Uint8List values);
+
+  /// Answers with a result map whose only row are the decrypted [values].
+  @protected
+  void sendDecryptValues(int id, String name, Uint8List values);
+
   /// Answers with the path of the database [name].
   @protected
   void sendGetDatabasePath(
@@ -328,6 +336,22 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
         if (result is Map) _queryResult(result).toMap() else result,
     ];
   }
+
+  @override
+  Future<List<Object?>> encryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) => _call((id) => sendEncryptValues(id, databaseName, _encode(values)));
+
+  @override
+  Future<List<Object?>> decryptValues(
+    String databaseName,
+    List<Object?> values,
+  ) async => _queryResult(
+    await _call<Map<Object?, Object?>>(
+      (id) => sendDecryptValues(id, databaseName, _encode(values)),
+    ),
+  ).rows.single;
 
   @override
   Future<String> getDatabasePath(
