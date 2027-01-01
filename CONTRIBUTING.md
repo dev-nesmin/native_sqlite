@@ -67,6 +67,18 @@ that could not be run. Report security issues privately as described in
 CI runs on pull requests into `main`, and `main` only accepts changes that
 passed it. To test another branch, start CI by hand on the **Actions** page.
 
+The macOS jobs are slow on GitHub. The repository owner can run them on a Mac
+with a connected, unlocked iPhone instead, and CI then skips them:
+
+```sh
+tool/check_local.sh <iPhone UDID>   # the UDID is only needed once
+git push
+tool/check_local.sh                 # marks the pushed commit on GitHub
+```
+
+Every new commit needs its own run. Do this before opening the pull request.
+For everyone else's commits, CI runs all jobs.
+
 For an urgent fix, branch from `main` and open a pull request against it. After
 the release, merge `main` back into `develop`.
 

@@ -18,6 +18,30 @@ env:
   FLUTTER_VERSION: 3.50.4
 
 jobs:
+  # tool/check_local.sh runs the macOS jobs on the owner's Mac and marks the
+  # commit. A run started by hand always runs everything.
+  local-checks:
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: read
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          passed=false
+          if [[ -n "$HEAD" ]]; then
+            passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD/statuses?per_page=100" \
+              | jq --arg owner "$GITHUB_REPOSITORY_OWNER" '
+                  [.[] | select(.context == "local-mac-checks")][0]
+                  | .state == "success" and .creator.login == $owner')"
+          fi
+          echo "macOS checks passed locally: $passed"
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
   analyze:
     runs-on: ubuntu-latest
     steps:
@@ -99,6 +123,8 @@ jobs:
       - run: git diff --exit-code -- example/lib example/android/app/src/main/kotlin/com/example/shared_sqlite_example/generated example/ios/Runner/Generated
 
   bindings-up-to-date:
+    needs: local-checks
+    if: needs.local-checks.outputs.passed != 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -187,6 +213,8 @@ jobs:
           script: cd example && flutter test integration_test -d emulator-5554
 
   ios:
+    needs: local-checks
+    if: needs.local-checks.outputs.passed != 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -211,6 +239,8 @@ jobs:
         working-directory: example
 
   ios-integration:
+    needs: local-checks
+    if: needs.local-checks.outputs.passed != 'true'
     runs-on: macos-15
     # A stuck simulator would otherwise hold the job for six hours.
     timeout-minutes: 40
@@ -320,12 +350,15 @@ jobs:
       - run: pana --exit-code-threshold 32 shared_sqlite_annotations
 
   generated-code:
+    needs: local-checks
+    if: needs.local-checks.outputs.passed != 'true'
     uses: ./.github/workflows/generated-code.yml
 
   # The one check that main requires, so new jobs only need to be added here.
   ci-passed:
     if: always()
     needs:
+      - local-checks
       - analyze
       - test-dart
       - generator-standalone
@@ -345,7 +378,14 @@ jobs:
     steps:
       - name: Require every job to have succeeded
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          JOBS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do [[ "$result" == success ]] || exit 1; done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOBS"
+          jq -e '
+            (.["local-checks"].outputs.passed == "true") as $checked
+            | ["bindings-up-to-date", "generated-code", "ios", "ios-integration"] as $mac
+            | to_entries
+            | all(.value.result == "success" or
+                ($checked and .value.result == "skipped" and
+                  (.key | IN($mac[]))))
+          ' <<< "$JOBS"
