@@ -38,20 +38,21 @@ final class OrderDemoService {
         throw StateError('Product is missing or has insufficient stock.');
       }
 
-      final orderId = await transaction.insert(OrderSchema.tableName, {
-        OrderSchema.USER_ID: userId,
-        OrderSchema.PRODUCT_ID: productId,
-        OrderSchema.QUANTITY: quantity,
-        OrderSchema.TOTAL_PRICE: totalPrice,
-        OrderSchema.STATUS: status.name,
-        OrderSchema.NOTES: notes,
-        OrderSchema.CREATED_AT: DateTime.now().millisecondsSinceEpoch,
-      });
+      final orderId = await OrderRepository(transaction).insert(
+        Order(
+          userId: userId,
+          productId: productId,
+          quantity: quantity,
+          totalPrice: totalPrice,
+          status: status,
+          notes: notes,
+        ),
+      );
 
       if (forceFailure) {
         throw StateError('Forced failure after both writes.');
       }
-      return orderId;
+      return orderId!;
     });
   }
 
@@ -67,7 +68,7 @@ final class OrderDemoService {
     return rows.single[ProductSchema.STOCK] as int;
   }
 
-  /// Inserts [count] users in one native batch using bound arguments.
+  /// Inserts [count] users in one native batch.
   Future<int> insertUsersBatch({
     required int count,
     required String uniquePrefix,
@@ -76,24 +77,14 @@ final class OrderDemoService {
       throw ArgumentError.value(count, 'count', 'must not be negative');
     }
 
-    final batch = database.batch();
-    final createdAt = DateTime.now().millisecondsSinceEpoch;
-    for (var index = 0; index < count; index++) {
-      batch.execute(
-        'INSERT INTO "${UserSchema.tableName}" ('
-        '"${UserSchema.NAME}", "${UserSchema.EMAIL}", '
-        '"${UserSchema.AGE}", "${UserSchema.IS_ACTIVE}", '
-        '"${UserSchema.CREATED_AT}") VALUES (?, ?, ?, ?, ?)',
-        [
-          'Batch User $index',
-          '$uniquePrefix-$index@example.com',
-          18 + (index % 70),
-          1,
-          createdAt,
-        ],
-      );
-    }
-    final results = await batch.commit();
-    return results.length;
+    final ids = await UserRepository(database).insertBatch([
+      for (var index = 0; index < count; index++)
+        User(
+          name: 'Batch User $index',
+          email: '$uniquePrefix-$index@example.com',
+          age: 18 + (index % 70),
+        ),
+    ]);
+    return ids.length;
   }
 }

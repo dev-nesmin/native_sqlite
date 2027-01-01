@@ -1,3 +1,4 @@
+import 'package:shared_sqlite_generator/src/helpers/type_utils.dart';
 import 'package:shared_sqlite_generator/src/models/table_info.dart';
 import 'package:shared_sqlite_generator/src/sql/sql_identifier.dart';
 
@@ -13,7 +14,8 @@ class RepositoryGenerator {
       '/// Regenerate with `flutter pub run build_runner build` after changing the model.',
     );
     buffer.writeln('class ${table.repositoryClassName} {');
-    buffer.writeln('  final SharedSqliteDatabase database;');
+    buffer.writeln('  /// The database, or the transaction to work in.');
+    buffer.writeln('  final SharedSqliteExecutor database;');
     buffer.writeln();
 
     buffer.writeln('  const ${table.repositoryClassName}(this.database);');
@@ -23,6 +25,11 @@ class RepositoryGenerator {
     // Insert method
     _generateInsertMethod(buffer, table);
     buffer.writeln();
+
+    if (table.hasPrimaryKey) {
+      _generateBatchMethods(buffer, table);
+      _generateUpsertMethod(buffer, table);
+    }
 
     // Find by ID method (if primary key exists)
     if (table.hasPrimaryKey) {
@@ -78,6 +85,28 @@ class RepositoryGenerator {
     );
   }
 
+  void _writeInsertValues(
+    StringBuffer buffer,
+    TableInfo table, {
+    String uuid = 'primaryKeyValue',
+  }) {
+    // UUID primary keys are inserted; SQLite assigns a null
+    // auto-increment key.
+    for (final column in table.columns) {
+      String value;
+      if (column.isAutoIncrement) {
+        // Without a nullable field there is no way to leave the key out.
+        if (!column.typeDisplayName.endsWith('?')) continue;
+        value = '?entity.${column.dartName}';
+      } else if (column.isPrimaryKey && column.useLocalUuid) {
+        value = uuid;
+      } else {
+        value = column.serializeExpression('entity.${column.dartName}');
+      }
+      buffer.writeln("        '${column.sqlName}': $value,");
+    }
+  }
+
   /// Generates the insert method.
   void _generateInsertMethod(StringBuffer buffer, TableInfo table) {
     String returnType;
@@ -109,21 +138,7 @@ class RepositoryGenerator {
     buffer.writeln("      '${table.sqlName}',");
     _openValues(buffer, table);
 
-    // UUID primary keys are inserted; SQLite assigns a null
-    // auto-increment key.
-    for (final column in table.columns) {
-      String value;
-      if (column.isAutoIncrement) {
-        // Without a nullable field there is no way to leave the key out.
-        if (!column.typeDisplayName.endsWith('?')) continue;
-        value = '?entity.${column.dartName}';
-      } else if (column.isPrimaryKey && column.useLocalUuid) {
-        value = 'primaryKeyValue';
-      } else {
-        value = column.serializeExpression('entity.${column.dartName}');
-      }
-      buffer.writeln("        '${column.sqlName}': $value,");
-    }
+    _writeInsertValues(buffer, table);
 
     _closeValues(buffer, table);
     buffer.writeln('    );');
@@ -138,6 +153,138 @@ class RepositoryGenerator {
       buffer.writeln('    return rowId;');
     }
     buffer.writeln('  }');
+  }
+
+  /// Generates the methods that write many entities at once.
+  void _generateBatchMethods(StringBuffer buffer, TableInfo table) {
+    final name = table.dartName;
+    final pk = table.primaryKey!;
+    final key = pk.dartName;
+    final keyType = TypeUtils.getBaseTypeName(pk.dartType);
+    final isEncrypted = table.encryptedColumns.isNotEmpty;
+
+    buffer.writeln('''
+  /// Inserts all [entities] and returns their IDs in order.
+  ///
+  /// Either all of them are inserted or none. Much faster than calling
+  /// [insert] for each.
+  Future<List<$keyType>> insertBatch(List<$name> entities) async {''');
+    if (pk.useLocalUuid) {
+      buffer.writeln(
+        '    final ids = [for (final entity in entities) '
+        'entity.$key ?? SharedSqliteUuid.generate()];',
+      );
+    }
+    buffer.writeln(
+      '    ${pk.isAutoIncrement ? 'return' : 'await'} database.insertAll('
+      "'${table.sqlName}', "
+      '${isEncrypted ? 'await database.encryptRows([' : '['}',
+    );
+    buffer.writeln(
+      pk.useLocalUuid
+          ? '      for (final (index, entity) in entities.indexed) {'
+          : '      for (final entity in entities) {',
+    );
+    _writeInsertValues(buffer, table, uuid: 'ids[index]');
+    buffer.writeln(
+      isEncrypted
+          ? '    }], ${table.schemaClassName}.encryptedColumns));'
+          : '    }]);',
+    );
+    if (pk.useLocalUuid) {
+      buffer.writeln('    return ids;');
+    } else if (!pk.isAutoIncrement) {
+      final nullAssertion = pk.typeDisplayName.endsWith('?') ? '!' : '';
+      buffer.writeln(
+        '    return [for (final entity in entities) '
+        'entity.$key$nullAssertion];',
+      );
+    }
+    buffer.writeln('''
+  }
+
+  /// Updates all [entities] and returns the number of rows affected.
+  ///
+  /// If one fails, none is updated.
+  Future<int> updateBatch(List<$name> entities) => _inTransaction((
+    repository,
+  ) async {
+    var changed = 0;
+    for (final entity in entities) {
+      changed += await repository.update(entity);
+    }
+    return changed;
+  });
+
+  /// Deletes the entities with these [ids] and returns the number of rows
+  /// deleted.
+  ///
+  /// If one fails, none is deleted.
+  Future<int> deleteBatch(List<$keyType> ids) => _inTransaction((
+    repository,
+  ) async {
+    var deleted = 0;
+    for (final id in ids) {
+      deleted += await repository.delete(id);
+    }
+    return deleted;
+  });
+
+  Future<int> _inTransaction(
+    Future<int> Function(${table.repositoryClassName} repository) action,
+  ) => switch (database) {
+    final SharedSqliteDatabase database => database.transaction(
+      (transaction) => action(${table.repositoryClassName}(transaction)),
+    ),
+    SharedSqliteTransaction() => action(this),
+  };
+''');
+  }
+
+  /// Generates the insert-or-update method.
+  void _generateUpsertMethod(StringBuffer buffer, TableInfo table) {
+    final pk = table.primaryKey!;
+    final key = pk.dartName;
+    final keyType = TypeUtils.getBaseTypeName(pk.dartType);
+    final isNullable = pk.typeDisplayName.endsWith('?');
+    final isEncrypted = table.encryptedColumns.isNotEmpty;
+
+    buffer.writeln('''
+  /// Inserts [entity], or updates the row that has its ID. Returns the ID.
+  ///
+  /// A conflict with another unique column is still an error.
+  Future<$keyType> upsert(${table.dartName} entity) async {''');
+    if (isNullable) {
+      buffer.writeln('    final id = entity.$key;');
+      buffer.writeln(
+        '    if (id == null) return ${pk.useLocalUuid
+            ? 'insert(entity)'
+            : pk.isAutoIncrement
+            ? '(await insert(entity))!'
+            : "throw ArgumentError.notNull('$key')"};',
+      );
+    } else {
+      buffer.writeln('    final id = entity.$key;');
+    }
+    buffer.writeln(
+      "    await database.upsert('${table.sqlName}', "
+      '${isEncrypted ? 'await database.encryptRow({' : '{'}',
+    );
+    for (final column in table.columns) {
+      final value = column.isPrimaryKey
+          ? 'id'
+          : column.serializeExpression('entity.${column.dartName}');
+      buffer.writeln("        '${column.sqlName}': $value,");
+    }
+    buffer.writeln(
+      isEncrypted
+          ? '    }, ${table.schemaClassName}.encryptedColumns),'
+          : '    },',
+    );
+    buffer.writeln("    conflictColumns: const ['${pk.sqlName}']);");
+    buffer.writeln('    return id;');
+    buffer.writeln('  }');
+    buffer.writeln();
   }
 
   /// Generates the find by ID method.

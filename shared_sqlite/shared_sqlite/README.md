@@ -289,6 +289,16 @@ final orderCount = await db.transaction((txn) async {
 });
 ```
 
+Generated repositories and query builders accept the transaction in place of
+the database:
+
+```dart
+await db.transaction((txn) async {
+  final userId = await UserRepository(txn).insert(user);
+  await OrderRepository(txn).insertBatch(ordersOf(userId!));
+});
+```
+
 The callback commits when it returns and rolls back if it throws. Other calls
 on the same database wait until it finishes. Nested transactions are rejected.
 
@@ -309,6 +319,9 @@ final results = await batch.commit();
 The batch is one native call and one transaction. Each result matches
 its operation (`int` for writes, `QueryResult` for queries).
 
+With generated code, use `insertBatch`, `updateBatch` and `deleteBatch` of the
+repository. They also write everything or nothing.
+
 ### Reactive queries
 
 ```dart
@@ -320,6 +333,16 @@ final subscription = db
     .listen((result) => print(result.toMapList()));
 
 await subscription.cancel();
+```
+
+Generated query builders emit your models instead, without SQL:
+
+```dart
+final Stream<List<User>> adults = UserRepository(db)
+    .queryBuilder()
+    .ageGreaterThan(17)
+    .sortByNameAsc()
+    .watch();
 ```
 
 Writes made through the Dart API, the generated Kotlin and Swift helpers or
@@ -502,10 +525,10 @@ Know the limits:
 - **No filtering or sorting** by an encrypted field, except for `null`, which is
   stored as it is. Table names, column names, the number of rows and the
   approximate length of values are visible too.
-- **Raw SQL and the inspector see encrypted bytes.** In your own SQL,
-  transactions, batches and `watch()`, use `db.encryptRow` and
-  `db.decryptRows` with `PatientSchema.encryptedColumns`. In Kotlin and Swift,
-  use `SharedSqliteManager`'s `cipher`.
+- **Raw SQL and the inspector see encrypted bytes.** In your own SQL, `batch()`
+  and `db.watch()`, use `encryptRow` and `decryptRows` with
+  `PatientSchema.encryptedColumns`. In Kotlin and Swift, use
+  `SharedSqliteManager`'s `cipher`.
 - **Web, Windows and Linux are not supported.** Writing or reading an encrypted
   value there throws an `UnsupportedError`; nothing is stored unencrypted.
 - **Reading takes longer**, roughly 0.1 ms per value on older Android phones,
@@ -519,7 +542,7 @@ final row = await db.encryptRow({
   PatientSchema.CITY: 'London',
   PatientSchema.BIRTH_DATE: birthDate.millisecondsSinceEpoch,
 }, PatientSchema.encryptedColumns);
-await db.transaction((txn) => txn.insert(PatientSchema.tableName, row));
+await db.insert(PatientSchema.tableName, row);
 ```
 
 ## Using the database from Kotlin and Swift

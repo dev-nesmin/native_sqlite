@@ -1,7 +1,9 @@
 ## 0.3.0
 
 - Encrypted tables and fields on Android and iOS, with `@DbTable(encrypted: true)` and `@Encrypted()`. Encryption can't be turned on or off for an existing table or field. See the README for the limits.
-- Add `encryptRow` and `decryptRows` to `SharedSqliteDatabase` for your own SQL.
+- Add `encryptRow`, `encryptRows` and `decryptRows` for your own SQL.
+- Add `SharedSqliteExecutor`, which the database and a transaction implement, so that generated repositories work in transactions.
+- Add `insertAll`, and `upsert` in transactions.
 
 ## 0.2.0
 

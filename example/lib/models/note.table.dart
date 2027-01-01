@@ -38,7 +38,7 @@ Note _NoteFromMap(Map<String, Object?> map) {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class NoteQueryBuilder {
-  final SharedSqliteDatabase _database;
+  final SharedSqliteExecutor _database;
   final List<String> _whereConditions = [];
   final List<Object?> _whereArgs = [];
   final List<String> _orderBy = [];
@@ -219,6 +219,27 @@ class NoteQueryBuilder {
     return rows.isEmpty ? 0 : rows.first['count'] as int;
   }
 
+  /// Emits the matching records now and again whenever they change.
+  ///
+  /// Later changes to this builder don't affect the stream. Throws a
+  /// [StateError] in a transaction. See [SharedSqliteDatabase.watch].
+  Stream<List<Note>> watch({
+    Duration pollInterval = const Duration(milliseconds: 500),
+  }) {
+    final database = _database;
+    if (database is! SharedSqliteDatabase) {
+      throw StateError('Watch the database, not a transaction.');
+    }
+    return database
+        .watch(
+          toSql(),
+          const ['notes'],
+          arguments: arguments,
+          pollInterval: pollInterval,
+        )
+        .map((result) => result.toMapList().map(_NoteFromMap).toList());
+  }
+
   /// Delete all matching records.
   ///
   /// With a limit or offset, only the records that [findAll] would return
@@ -275,7 +296,8 @@ class NoteQueryBuilder {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class NoteRepository {
-  final SharedSqliteDatabase database;
+  /// The database, or the transaction to work in.
+  final SharedSqliteExecutor database;
 
   const NoteRepository(this.database);
 
@@ -288,6 +310,69 @@ class NoteRepository {
       'body': entity.body,
     });
     return primaryKeyValue;
+  }
+
+  /// Inserts all [entities] and returns their IDs in order.
+  ///
+  /// Either all of them are inserted or none. Much faster than calling
+  /// [insert] for each.
+  Future<List<String>> insertBatch(List<Note> entities) async {
+    final ids = [
+      for (final entity in entities) entity.id ?? SharedSqliteUuid.generate(),
+    ];
+    await database.insertAll('notes', [
+      for (final (index, entity) in entities.indexed)
+        {'id': ids[index], 'body': entity.body},
+    ]);
+    return ids;
+  }
+
+  /// Updates all [entities] and returns the number of rows affected.
+  ///
+  /// If one fails, none is updated.
+  Future<int> updateBatch(List<Note> entities) =>
+      _inTransaction((repository) async {
+        var changed = 0;
+        for (final entity in entities) {
+          changed += await repository.update(entity);
+        }
+        return changed;
+      });
+
+  /// Deletes the entities with these [ids] and returns the number of rows
+  /// deleted.
+  ///
+  /// If one fails, none is deleted.
+  Future<int> deleteBatch(List<String> ids) =>
+      _inTransaction((repository) async {
+        var deleted = 0;
+        for (final id in ids) {
+          deleted += await repository.delete(id);
+        }
+        return deleted;
+      });
+
+  Future<int> _inTransaction(
+    Future<int> Function(NoteRepository repository) action,
+  ) => switch (database) {
+    final SharedSqliteDatabase database => database.transaction(
+      (transaction) => action(NoteRepository(transaction)),
+    ),
+    SharedSqliteTransaction() => action(this),
+  };
+
+  /// Inserts [entity], or updates the row that has its ID. Returns the ID.
+  ///
+  /// A conflict with another unique column is still an error.
+  Future<String> upsert(Note entity) async {
+    final id = entity.id;
+    if (id == null) return insert(entity);
+    await database.upsert(
+      'notes',
+      {'id': id, 'body': entity.body},
+      conflictColumns: const ['id'],
+    );
+    return id;
   }
 
   /// Finds a Note by its ID.

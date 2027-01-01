@@ -38,7 +38,7 @@ ManualLog _ManualLogFromMap(Map<String, Object?> map) {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class ManualLogQueryBuilder {
-  final SharedSqliteDatabase _database;
+  final SharedSqliteExecutor _database;
   final List<String> _whereConditions = [];
   final List<Object?> _whereArgs = [];
   final List<String> _orderBy = [];
@@ -220,6 +220,27 @@ class ManualLogQueryBuilder {
     return rows.isEmpty ? 0 : rows.first['count'] as int;
   }
 
+  /// Emits the matching records now and again whenever they change.
+  ///
+  /// Later changes to this builder don't affect the stream. Throws a
+  /// [StateError] in a transaction. See [SharedSqliteDatabase.watch].
+  Stream<List<ManualLog>> watch({
+    Duration pollInterval = const Duration(milliseconds: 500),
+  }) {
+    final database = _database;
+    if (database is! SharedSqliteDatabase) {
+      throw StateError('Watch the database, not a transaction.');
+    }
+    return database
+        .watch(
+          toSql(),
+          const ['manual_logs'],
+          arguments: arguments,
+          pollInterval: pollInterval,
+        )
+        .map((result) => result.toMapList().map(_ManualLogFromMap).toList());
+  }
+
   /// Delete all matching records.
   ///
   /// With a limit or offset, only the records that [findAll] would return
@@ -276,7 +297,8 @@ class ManualLogQueryBuilder {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class ManualLogRepository {
-  final SharedSqliteDatabase database;
+  /// The database, or the transaction to work in.
+  final SharedSqliteExecutor database;
 
   const ManualLogRepository(this.database);
 
@@ -288,6 +310,64 @@ class ManualLogRepository {
       'message': entity.message,
     });
     return rowId;
+  }
+
+  /// Inserts all [entities] and returns their IDs in order.
+  ///
+  /// Either all of them are inserted or none. Much faster than calling
+  /// [insert] for each.
+  Future<List<int>> insertBatch(List<ManualLog> entities) async {
+    return database.insertAll('manual_logs', [
+      for (final entity in entities)
+        {'id': ?entity.id, 'message': entity.message},
+    ]);
+  }
+
+  /// Updates all [entities] and returns the number of rows affected.
+  ///
+  /// If one fails, none is updated.
+  Future<int> updateBatch(List<ManualLog> entities) =>
+      _inTransaction((repository) async {
+        var changed = 0;
+        for (final entity in entities) {
+          changed += await repository.update(entity);
+        }
+        return changed;
+      });
+
+  /// Deletes the entities with these [ids] and returns the number of rows
+  /// deleted.
+  ///
+  /// If one fails, none is deleted.
+  Future<int> deleteBatch(List<int> ids) => _inTransaction((repository) async {
+    var deleted = 0;
+    for (final id in ids) {
+      deleted += await repository.delete(id);
+    }
+    return deleted;
+  });
+
+  Future<int> _inTransaction(
+    Future<int> Function(ManualLogRepository repository) action,
+  ) => switch (database) {
+    final SharedSqliteDatabase database => database.transaction(
+      (transaction) => action(ManualLogRepository(transaction)),
+    ),
+    SharedSqliteTransaction() => action(this),
+  };
+
+  /// Inserts [entity], or updates the row that has its ID. Returns the ID.
+  ///
+  /// A conflict with another unique column is still an error.
+  Future<int> upsert(ManualLog entity) async {
+    final id = entity.id;
+    if (id == null) return (await insert(entity))!;
+    await database.upsert(
+      'manual_logs',
+      {'id': id, 'message': entity.message},
+      conflictColumns: const ['id'],
+    );
+    return id;
   }
 
   /// Finds a ManualLog by its ID.

@@ -108,14 +108,21 @@ class UserSchema {
 
 ```dart
 class UserRepository {
-  const UserRepository(SharedSqliteDatabase database);
+  const UserRepository(SharedSqliteExecutor database); // Database or transaction
 
-  Future<int> insert(User entity);        // Returns new row ID
+  Future<int?> insert(User entity);       // Returns new row ID
+  Future<int> upsert(User entity);        // Inserts, or updates the row with its ID
   Future<User?> findById(int id);         // Returns null if not found
   Future<List<User>> findAll();
   Future<int> update(User entity);        // Returns rows affected
   Future<int> delete(int id);             // Returns rows deleted
   Future<int> deleteAll();                // Returns rows deleted
+
+  // All or nothing; insertBatch is one native call
+  Future<List<int>> insertBatch(List<User> entities);
+  Future<int> updateBatch(List<User> entities);
+  Future<int> deleteBatch(List<int> ids);
+
   Future<int> count();
   Future<List<User>> query(String sql, [List<Object?>? args]);
 }
@@ -130,7 +137,7 @@ The repository handles:
 
 ```dart
 class UserQueryBuilder {
-  UserQueryBuilder(SharedSqliteDatabase database);
+  UserQueryBuilder(SharedSqliteExecutor database); // Database or transaction
 
   // Filter methods — generated per column, per type
   UserQueryBuilder idEqualTo(int value);
@@ -154,10 +161,19 @@ class UserQueryBuilder {
   // Execution
   Future<List<User>> findAll();
   Future<User?> findFirst();
+  Stream<List<User>> watch();             // Emits again after each change
   Future<int> count();
   Future<int> deleteAll();                // Honors limit and offset
+
+  // For number fields; DateTime fields have min and max
+  Future<int> sumAge();                   // 0 without records
+  Future<double?> avgAge();
+  Future<int?> minAge();
+  Future<int?> maxAge();
 }
 ```
+
+Encrypted, key, converter and JSON fields have no `sum`, `avg`, `min` and `max`.
 
 ---
 

@@ -237,11 +237,111 @@ abstract final class SharedSqlite {
   }
 }
 
+/// The operations shared by [SharedSqliteDatabase] and
+/// [SharedSqliteTransaction].
+///
+/// Generated repositories and query builders accept either, so the same code
+/// works inside and outside a transaction:
+///
+/// ```dart
+/// await db.transaction((txn) async {
+///   final notes = NoteRepository(txn);
+///   for (final note in imported) {
+///     await notes.insert(note);
+///   }
+/// });
+/// ```
+sealed class SharedSqliteExecutor {
+  /// Executes a single SQL statement and returns its affected-row count.
+  Future<int> execute(String sql, [List<Object?>? arguments]);
+
+  /// Executes a query and returns its columns and rows.
+  Future<QueryResult> query(String sql, [List<Object?>? arguments]);
+
+  /// Inserts [values] into [table] and returns the inserted row ID.
+  Future<int> insert(String table, Map<String, Object?> values);
+
+  /// Inserts all [rows] into [table] and returns their row IDs in order.
+  ///
+  /// Either every row is inserted or none. Outside a transaction this is one
+  /// native call, which makes it the fastest way to insert many rows. In a
+  /// transaction, let the error of a failed row end the transaction.
+  Future<List<int>> insertAll(String table, List<Map<String, Object?>> rows);
+
+  /// Inserts [values] or updates the row matching [conflictColumns].
+  ///
+  /// With no [updateValues], every inserted non-conflict column is assigned
+  /// from SQLite's `excluded` row. Pass an empty map for `DO NOTHING`.
+  /// Returns SQLite's affected-row count.
+  Future<int> upsert(
+    String table,
+    Map<String, Object?> values, {
+    required List<String> conflictColumns,
+    Map<String, Object?>? updateValues,
+  });
+
+  /// Updates rows in [table] and returns the affected-row count.
+  Future<int> update(
+    String table,
+    Map<String, Object?> values, {
+    String? where,
+    List<Object?>? whereArgs,
+  });
+
+  /// Deletes matching rows from [table] and returns the affected-row count.
+  Future<int> delete(String table, {String? where, List<Object?>? whereArgs});
+
+  /// Returns [values] with those of the encrypted [columns] encrypted.
+  ///
+  /// Generated repositories do this themselves. Use it to write a table with
+  /// encrypted fields through your own SQL or a batch:
+  ///
+  /// ```dart
+  /// final row = await db.encryptRow({
+  ///   'city': 'Ankara',
+  ///   'diagnosis': 'Flu',
+  /// }, PatientSchema.encryptedColumns);
+  /// await db.insert('patients', row);
+  /// ```
+  ///
+  /// Throws an [UnsupportedError] except on Android and iOS.
+  Future<Map<String, Object?>> encryptRow(
+    Map<String, Object?> values,
+    Set<String> columns,
+  );
+
+  /// Like [encryptRow] for many rows, in one native call.
+  Future<List<Map<String, Object?>>> encryptRows(
+    List<Map<String, Object?>> rows,
+    Set<String> columns,
+  );
+
+  /// Returns [rows] with the values of the encrypted [columns] decrypted.
+  ///
+  /// Columns that a query didn't select are ignored. Generated repositories do
+  /// this themselves; use it for your own queries:
+  ///
+  /// ```dart
+  /// final result = await db.query('SELECT diagnosis FROM patients');
+  /// final rows = await db.decryptRows(
+  ///   result.toMapList(),
+  ///   PatientSchema.encryptedColumns,
+  /// );
+  /// ```
+  ///
+  /// Throws if a value can't be decrypted, such as after restoring a backup
+  /// of another device, and an [UnsupportedError] except on Android and iOS.
+  Future<List<Map<String, Object?>>> decryptRows(
+    List<Map<String, Object?>> rows,
+    Set<String> columns,
+  );
+}
+
 /// An owned connection reference returned by [SharedSqlite.open].
 ///
 /// A handle is tied to exactly one database. Calling [close] releases this
 /// handle's reference; subsequent operations on it throw [StateError].
-final class SharedSqliteDatabase {
+final class SharedSqliteDatabase implements SharedSqliteExecutor {
   SharedSqliteDatabase._({
     required this._platform,
     required this.config,
@@ -271,6 +371,7 @@ final class SharedSqliteDatabase {
   bool get isClosed => _closed;
 
   /// Executes a single SQL statement and returns its affected-row count.
+  @override
   Future<int> execute(String sql, [List<Object?>? arguments]) {
     return _runWrite(() => _platform.execute(name, sql, arguments));
   }
@@ -281,6 +382,7 @@ final class SharedSqliteDatabase {
   }
 
   /// Executes a query and returns its columns and rows.
+  @override
   Future<QueryResult> query(String sql, [List<Object?>? arguments]) {
     return _run(() => _platform.query(name, sql, arguments));
   }
@@ -371,6 +473,7 @@ final class SharedSqliteDatabase {
   Stream<Set<String>> get tableChanges => _state.changes;
 
   /// Inserts [values] into [table] and returns the inserted row ID.
+  @override
   Future<int> insert(
     String table,
     Map<String, Object?> values, {
@@ -396,81 +499,34 @@ final class SharedSqliteDatabase {
     );
   }
 
-  /// Inserts [values] or updates the row matching [conflictColumns].
-  ///
-  /// With no [updateValues], every inserted non-conflict column is assigned
-  /// from SQLite's `excluded` row. Pass an empty map for `DO NOTHING`.
-  /// Returns SQLite's affected-row count.
+  @override
+  Future<List<int>> insertAll(
+    String table,
+    List<Map<String, Object?>> rows,
+  ) async {
+    _checkOpen();
+    if (rows.isEmpty) return const [];
+    final batch = this.batch();
+    for (final row in rows) {
+      batch.insert(table, row);
+    }
+    return (await batch.commit()).cast<int>();
+  }
+
+  @override
   Future<int> upsert(
     String table,
     Map<String, Object?> values, {
     required List<String> conflictColumns,
     Map<String, Object?>? updateValues,
   }) async {
-    if (values.isEmpty) throw ArgumentError('Values cannot be empty.');
-    if (conflictColumns.isEmpty) {
-      throw ArgumentError('conflictColumns cannot be empty.');
-    }
-    final entries = values.entries.toList();
-    final columns = entries
-        .map((entry) => quoteSqlIdentifier(entry.key))
-        .join(', ');
-    final placeholders = List.filled(entries.length, '?').join(', ');
-    final conflict = conflictColumns.map(quoteSqlIdentifier).join(', ');
-    final updates =
-        updateValues ??
-        {
-          for (final entry in entries)
-            if (!conflictColumns.contains(entry.key)) entry.key: entry.value,
-        };
-    final arguments = <Object?>[...entries.map((entry) => entry.value)];
-    final action = updates.isEmpty
-        ? 'DO NOTHING'
-        : updateValues == null
-        ? 'DO UPDATE SET ${updates.keys.map((column) {
-            final quoted = quoteSqlIdentifier(column);
-            return '$quoted = excluded.$quoted';
-          }).join(', ')}'
-        : 'DO UPDATE SET ${updates.keys.map((column) {
-            arguments.add(updates[column]);
-            return '${quoteSqlIdentifier(column)} = ?';
-          }).join(', ')}';
-    try {
-      return await execute(
-        'INSERT INTO ${quoteSqlIdentifier(table)} ($columns) '
-        'VALUES ($placeholders) ON CONFLICT ($conflict) $action',
-        arguments,
-      );
-    } on SharedSqliteException catch (error) {
-      // SQLite before 3.24, as on Android 10 and older, has no such clause.
-      if (!error.message.contains('near "ON": syntax error')) rethrow;
-    }
-    final where = conflictColumns
-        .map((column) => '${quoteSqlIdentifier(column)} = ?')
-        .join(' AND ');
-    final whereArgs = [for (final column in conflictColumns) values[column]];
-    return transaction((txn) async {
-      if (updates.isEmpty) {
-        final existing = await txn.query(
-          'SELECT 1 FROM ${quoteSqlIdentifier(table)} WHERE $where LIMIT 1',
-          whereArgs,
-        );
-        if (existing.rows.isNotEmpty) return 0;
-      } else {
-        final updated = await txn.update(
-          table,
-          updates,
-          where: where,
-          whereArgs: whereArgs,
-        );
-        if (updated > 0) return updated;
-      }
-      await txn.insert(table, values);
-      return 1;
-    });
+    final upsert = _Upsert(table, values, conflictColumns, updateValues);
+    return await upsert.runAsOneStatement(this) ??
+        await transaction(upsert.runAsTwoStatements);
   }
 
   /// Updates rows in [table] and returns the affected-row count.
+  @override
   Future<int> update(
     String table,
     Map<String, Object?> values, {
@@ -491,6 +547,7 @@ final class SharedSqliteDatabase {
   }
 
   /// Deletes matching rows from [table] and returns the affected-row count.
+  @override
   Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) {
     _validateWhereArguments(where, whereArgs);
     return _runWrite(
@@ -499,77 +556,31 @@ final class SharedSqliteDatabase {
     );
   }
 
-  /// Returns [values] with those of the encrypted [columns] encrypted.
-  ///
-  /// Generated repositories do this themselves. Use it to write a table with
-  /// encrypted fields through your own SQL, a transaction or a batch:
-  ///
-  /// ```dart
-  /// final row = await db.encryptRow({
-  ///   'city': 'Ankara',
-  ///   'diagnosis': 'Flu',
-  /// }, PatientSchema.encryptedColumns);
-  /// await db.transaction((txn) => txn.insert('patients', row));
-  /// ```
-  ///
-  /// Throws an [UnsupportedError] except on Android and iOS.
+  @override
   Future<Map<String, Object?>> encryptRow(
     Map<String, Object?> values,
     Set<String> columns,
   ) async {
     _checkOpen();
-    // SQLite ignores the case of names, so 'Diagnosis' must be found too.
-    final names = {for (final column in columns) column.toLowerCase()};
-    final present = [
-      for (final MapEntry(key: column, :value) in values.entries)
-        if (value != null && names.contains(column.toLowerCase())) column,
-    ];
-    if (present.isEmpty) return values;
-    final encrypted = await _platform.encryptValues(name, [
-      for (final column in present) values[column],
-    ]);
-    return {
-      ...values,
-      for (final (index, column) in present.indexed) column: encrypted[index],
-    };
+    return (await _encryptRows(_platform, name, [values], columns)).single;
   }
 
-  /// Returns [rows] with the values of the encrypted [columns] decrypted.
-  ///
-  /// Columns that a query didn't select are ignored. Generated repositories do
-  /// this themselves; use it for your own queries and for [watch]:
-  ///
-  /// ```dart
-  /// final result = await db.query('SELECT diagnosis FROM patients');
-  /// final rows = await db.decryptRows(
-  ///   result.toMapList(),
-  ///   PatientSchema.encryptedColumns,
-  /// );
-  /// ```
-  ///
-  /// Throws if a value can't be decrypted, such as after restoring a backup
-  /// of another device, and an [UnsupportedError] except on Android and iOS.
+  @override
+  Future<List<Map<String, Object?>>> encryptRows(
+    List<Map<String, Object?>> rows,
+    Set<String> columns,
+  ) async {
+    _checkOpen();
+    return _encryptRows(_platform, name, rows, columns);
+  }
+
+  @override
   Future<List<Map<String, Object?>>> decryptRows(
     List<Map<String, Object?>> rows,
     Set<String> columns,
   ) async {
     _checkOpen();
-    final cells = [
-      for (final (index, row) in rows.indexed)
-        for (final column in columns)
-          if (row[column] != null) (index, column),
-    ];
-    if (cells.isEmpty) return rows;
-    final values = await _platform.decryptValues(name, [
-      for (final (index, column) in cells) rows[index][column],
-    ]);
-    final decrypted = [
-      for (final row in rows) {...row},
-    ];
-    for (final (position, (index, column)) in cells.indexed) {
-      decrypted[index][column] = values[position];
-    }
-    return decrypted;
+    return _decryptRows(_platform, name, rows, columns);
   }
 
   /// Runs [action] atomically and commits its changes when it completes.
@@ -678,7 +689,9 @@ final class SharedSqliteDatabase {
 }
 
 /// Operations available inside [SharedSqliteDatabase.transaction].
-final class SharedSqliteTransaction {
+///
+/// Pass it to generated repositories and query builders to use them there.
+final class SharedSqliteTransaction implements SharedSqliteExecutor {
   SharedSqliteTransaction._({
     required this._platform,
     required this.databaseName,
@@ -693,6 +706,7 @@ final class SharedSqliteTransaction {
   bool _hasChanges = false;
   bool _hasUnknownChanges = false;
 
+  @override
   Future<int> execute(String sql, [List<Object?>? arguments]) {
     _checkActive();
     _hasChanges = true;
@@ -705,6 +719,7 @@ final class SharedSqliteTransaction {
     );
   }
 
+  @override
   Future<QueryResult> query(String sql, [List<Object?>? arguments]) {
     _checkActive();
     return _platform.transactionQuery(
@@ -715,6 +730,7 @@ final class SharedSqliteTransaction {
     );
   }
 
+  @override
   Future<int> insert(String table, Map<String, Object?> values) {
     _checkActive();
     _recordTable(table);
@@ -726,6 +742,25 @@ final class SharedSqliteTransaction {
     );
   }
 
+  @override
+  Future<List<int>> insertAll(
+    String table,
+    List<Map<String, Object?>> rows,
+  ) async => [for (final row in rows) await insert(table, row)];
+
+  @override
+  Future<int> upsert(
+    String table,
+    Map<String, Object?> values, {
+    required List<String> conflictColumns,
+    Map<String, Object?>? updateValues,
+  }) async {
+    final upsert = _Upsert(table, values, conflictColumns, updateValues);
+    return await upsert.runAsOneStatement(this) ??
+        await upsert.runAsTwoStatements(this);
+  }
+
+  @override
   Future<int> update(
     String table,
     Map<String, Object?> values, {
@@ -745,6 +780,7 @@ final class SharedSqliteTransaction {
     );
   }
 
+  @override
   Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) {
     _checkActive();
     _recordTable(table);
@@ -756,6 +792,35 @@ final class SharedSqliteTransaction {
       where: where,
       whereArgs: whereArgs,
     );
+  }
+
+  @override
+  Future<Map<String, Object?>> encryptRow(
+    Map<String, Object?> values,
+    Set<String> columns,
+  ) async {
+    _checkActive();
+    return (await _encryptRows(_platform, databaseName, [
+      values,
+    ], columns)).single;
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> encryptRows(
+    List<Map<String, Object?>> rows,
+    Set<String> columns,
+  ) async {
+    _checkActive();
+    return _encryptRows(_platform, databaseName, rows, columns);
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> decryptRows(
+    List<Map<String, Object?>> rows,
+    Set<String> columns,
+  ) async {
+    _checkActive();
+    return _decryptRows(_platform, databaseName, rows, columns);
   }
 
   void _checkActive() {
@@ -872,6 +937,130 @@ final class SharedSqliteBatch {
   void _add(Map<String, Object?> operation) {
     if (_committed) throw StateError('This batch has already been committed.');
     _operations.add(operation);
+  }
+}
+
+Future<List<Map<String, Object?>>> _encryptRows(
+  SharedSqlitePlatform platform,
+  String databaseName,
+  List<Map<String, Object?>> rows,
+  Set<String> columns,
+) async {
+  // SQLite ignores the case of names, so 'Diagnosis' must be found too.
+  final names = {for (final column in columns) column.toLowerCase()};
+  return _replaceCells(
+    rows,
+    (column) => names.contains(column.toLowerCase()),
+    (values) => platform.encryptValues(databaseName, values),
+  );
+}
+
+Future<List<Map<String, Object?>>> _decryptRows(
+  SharedSqlitePlatform platform,
+  String databaseName,
+  List<Map<String, Object?>> rows,
+  Set<String> columns,
+) => _replaceCells(
+  rows,
+  columns.contains,
+  (values) => platform.decryptValues(databaseName, values),
+);
+
+/// Returns [rows] with the non-null values of the [matching] columns replaced
+/// by what [convert] returns for them.
+Future<List<Map<String, Object?>>> _replaceCells(
+  List<Map<String, Object?>> rows,
+  bool Function(String column) matching,
+  Future<List<Object?>> Function(List<Object?> values) convert,
+) async {
+  final cells = [
+    for (final (index, row) in rows.indexed)
+      for (final MapEntry(key: column, :value) in row.entries)
+        if (value != null && matching(column)) (index, column),
+  ];
+  if (cells.isEmpty) return rows;
+  final values = await convert([
+    for (final (index, column) in cells) rows[index][column],
+  ]);
+  final converted = [
+    for (final row in rows) {...row},
+  ];
+  for (final (position, (index, column)) in cells.indexed) {
+    converted[index][column] = values[position];
+  }
+  return converted;
+}
+
+final class _Upsert {
+  _Upsert(
+    this.table,
+    this.values,
+    this.conflictColumns,
+    Map<String, Object?>? updateValues,
+  ) : usesExcluded = updateValues == null,
+      updates =
+          updateValues ??
+          {
+            for (final MapEntry(:key, :value) in values.entries)
+              if (!conflictColumns.contains(key)) key: value,
+          } {
+    if (values.isEmpty) throw ArgumentError('Values cannot be empty.');
+    if (conflictColumns.isEmpty) {
+      throw ArgumentError('conflictColumns cannot be empty.');
+    }
+  }
+
+  final String table;
+  final Map<String, Object?> values;
+  final List<String> conflictColumns;
+  final bool usesExcluded;
+  final Map<String, Object?> updates;
+
+  /// Returns null if this SQLite version has no `ON CONFLICT` clause.
+  Future<int?> runAsOneStatement(SharedSqliteExecutor executor) async {
+    final columns = values.keys.map(quoteSqlIdentifier).join(', ');
+    final placeholders = List.filled(values.length, '?').join(', ');
+    final conflict = conflictColumns.map(quoteSqlIdentifier).join(', ');
+    final assignments = updates.keys
+        .map(quoteSqlIdentifier)
+        .map((name) => '$name = ${usesExcluded ? 'excluded.$name' : '?'}')
+        .join(', ');
+    try {
+      return await executor.execute(
+        'INSERT INTO ${quoteSqlIdentifier(table)} ($columns) '
+        'VALUES ($placeholders) ON CONFLICT ($conflict) '
+        '${updates.isEmpty ? 'DO NOTHING' : 'DO UPDATE SET $assignments'}',
+        [...values.values, if (!usesExcluded) ...updates.values],
+      );
+    } on SharedSqliteException catch (error) {
+      // SQLite before 3.24, as on Android 10 and older, has no such clause.
+      if (!error.message.contains('near "ON": syntax error')) rethrow;
+      return null;
+    }
+  }
+
+  Future<int> runAsTwoStatements(SharedSqliteTransaction txn) async {
+    final where = conflictColumns
+        .map((column) => '${quoteSqlIdentifier(column)} = ?')
+        .join(' AND ');
+    final whereArgs = [for (final column in conflictColumns) values[column]];
+    if (updates.isEmpty) {
+      final existing = await txn.query(
+        'SELECT 1 FROM ${quoteSqlIdentifier(table)} WHERE $where LIMIT 1',
+        whereArgs,
+      );
+      if (existing.rows.isNotEmpty) return 0;
+    } else {
+      final updated = await txn.update(
+        table,
+        updates,
+        where: where,
+        whereArgs: whereArgs,
+      );
+      if (updated > 0) return updated;
+    }
+    await txn.insert(table, values);
+    return 1;
   }
 }
 

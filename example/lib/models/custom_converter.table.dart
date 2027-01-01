@@ -54,7 +54,7 @@ StyledItem _StyledItemFromMap(Map<String, Object?> map) {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class StyledItemQueryBuilder {
-  final SharedSqliteDatabase _database;
+  final SharedSqliteExecutor _database;
   final List<String> _whereConditions = [];
   final List<Object?> _whereArgs = [];
   final List<String> _orderBy = [];
@@ -389,6 +389,52 @@ class StyledItemQueryBuilder {
     return rows.isEmpty ? 0 : rows.first['count'] as int;
   }
 
+  /// The earliest createdAt of the matching records, or null if there is none.
+  Future<DateTime?> minCreatedAt() async {
+    final millis = await _aggregate('MIN', '"created_at"');
+    return millis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+  }
+
+  /// The latest createdAt of the matching records, or null if there is none.
+  Future<DateTime?> maxCreatedAt() async {
+    final millis = await _aggregate('MAX', '"created_at"');
+    return millis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+  }
+
+  /// Like [findAll], this honors a limit and offset.
+  Future<num?> _aggregate(String function, String column) async {
+    final result = await _database.query(
+      'SELECT $function($column) FROM (${_buildQuery(columns: column)})',
+      _whereArgs,
+    );
+    return result.rows.single.single as num?;
+  }
+
+  /// Emits the matching records now and again whenever they change.
+  ///
+  /// Later changes to this builder don't affect the stream. Throws a
+  /// [StateError] in a transaction. See [SharedSqliteDatabase.watch].
+  Stream<List<StyledItem>> watch({
+    Duration pollInterval = const Duration(milliseconds: 500),
+  }) {
+    final database = _database;
+    if (database is! SharedSqliteDatabase) {
+      throw StateError('Watch the database, not a transaction.');
+    }
+    return database
+        .watch(
+          toSql(),
+          const ['styled_items'],
+          arguments: arguments,
+          pollInterval: pollInterval,
+        )
+        .map((result) => result.toMapList().map(_StyledItemFromMap).toList());
+  }
+
   /// Delete all matching records.
   ///
   /// With a limit or offset, only the records that [findAll] would return
@@ -445,7 +491,8 @@ class StyledItemQueryBuilder {
 ///
 /// Regenerate with `flutter pub run build_runner build` after changing the model.
 class StyledItemRepository {
-  final SharedSqliteDatabase database;
+  /// The database, or the transaction to work in.
+  final SharedSqliteExecutor database;
 
   const StyledItemRepository(this.database);
 
@@ -463,6 +510,86 @@ class StyledItemRepository {
       'created_at': entity.createdAt.millisecondsSinceEpoch,
     });
     return rowId;
+  }
+
+  /// Inserts all [entities] and returns their IDs in order.
+  ///
+  /// Either all of them are inserted or none. Much faster than calling
+  /// [insert] for each.
+  Future<List<int>> insertBatch(List<StyledItem> entities) async {
+    return database.insertAll('styled_items', [
+      for (final entity in entities)
+        {
+          'id': ?entity.id,
+          'name': entity.name,
+          'background_color': const ColorConverter().toSql(
+            entity.backgroundColor,
+          ),
+          'text_color': entity.textColor != null
+              ? const ColorConverter().toSql(entity.textColor!)
+              : null,
+          'tags': SharedSqliteCodec.jsonEncode(entity.tags),
+          'created_at': entity.createdAt.millisecondsSinceEpoch,
+        },
+    ]);
+  }
+
+  /// Updates all [entities] and returns the number of rows affected.
+  ///
+  /// If one fails, none is updated.
+  Future<int> updateBatch(List<StyledItem> entities) =>
+      _inTransaction((repository) async {
+        var changed = 0;
+        for (final entity in entities) {
+          changed += await repository.update(entity);
+        }
+        return changed;
+      });
+
+  /// Deletes the entities with these [ids] and returns the number of rows
+  /// deleted.
+  ///
+  /// If one fails, none is deleted.
+  Future<int> deleteBatch(List<int> ids) => _inTransaction((repository) async {
+    var deleted = 0;
+    for (final id in ids) {
+      deleted += await repository.delete(id);
+    }
+    return deleted;
+  });
+
+  Future<int> _inTransaction(
+    Future<int> Function(StyledItemRepository repository) action,
+  ) => switch (database) {
+    final SharedSqliteDatabase database => database.transaction(
+      (transaction) => action(StyledItemRepository(transaction)),
+    ),
+    SharedSqliteTransaction() => action(this),
+  };
+
+  /// Inserts [entity], or updates the row that has its ID. Returns the ID.
+  ///
+  /// A conflict with another unique column is still an error.
+  Future<int> upsert(StyledItem entity) async {
+    final id = entity.id;
+    if (id == null) return (await insert(entity))!;
+    await database.upsert(
+      'styled_items',
+      {
+        'id': id,
+        'name': entity.name,
+        'background_color': const ColorConverter().toSql(
+          entity.backgroundColor,
+        ),
+        'text_color': entity.textColor != null
+            ? const ColorConverter().toSql(entity.textColor!)
+            : null,
+        'tags': SharedSqliteCodec.jsonEncode(entity.tags),
+        'created_at': entity.createdAt.millisecondsSinceEpoch,
+      },
+      conflictColumns: const ['id'],
+    );
+    return id;
   }
 
   /// Finds a StyledItem by its ID.
