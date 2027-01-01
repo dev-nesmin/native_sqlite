@@ -782,3 +782,6 @@ The oldest supported is 3.18 (Android API 26), so check
 ## License
 
 [BSD 3-Clause](https://github.com/dev-nesmin/shared_sqlite/blob/main/LICENSE).
+
+Made by [NESMIN SOFTWARE LIMITED](https://nesmin.dev), registered in England and
+Wales (company number 14493897). Contact: <nesrullah@nesmin.dev>

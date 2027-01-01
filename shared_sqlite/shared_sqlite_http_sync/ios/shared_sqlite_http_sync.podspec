@@ -7,7 +7,7 @@ Pod::Spec.new do |s|
                        DESC
   s.homepage         = 'https://nesmin.dev'
   s.license          = { :file => '../LICENSE' }
-  s.author           = { 'Nesmin' => 'dev@nesmin.dev' }
+  s.author           = { 'Nesmin' => 'nesrullah@nesmin.dev' }
   s.source           = { :path => '.' }
   s.source_files     = 'shared_sqlite_http_sync/Sources/shared_sqlite_http_sync/**/*.swift'
   s.dependency 'Flutter'

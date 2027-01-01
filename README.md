@@ -27,3 +27,6 @@ The [example app](example) shows every feature. See
 [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 Released under the [BSD 3-Clause License](LICENSE).
+
+Made by [NESMIN SOFTWARE LIMITED](https://nesmin.dev), registered in England and
+Wales (company number 14493897). Contact: <nesrullah@nesmin.dev>
