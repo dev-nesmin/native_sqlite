@@ -2,12 +2,16 @@ PODS:
   - Flutter (1.0.0)
   - integration_test (0.0.1):
     - Flutter
-  - shared_sqlite_ios (0.1.0):
+  - shared_sqlite_http_sync (0.2.0):
+    - Flutter
+    - shared_sqlite_ios
+  - shared_sqlite_ios (0.2.0):
     - Flutter
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
   - integration_test (from `.symlinks/plugins/integration_test/ios`)
+  - shared_sqlite_http_sync (from `.symlinks/plugins/shared_sqlite_http_sync/ios`)
   - shared_sqlite_ios (from `.symlinks/plugins/shared_sqlite_ios/ios`)
 
 EXTERNAL SOURCES:
@@ -15,13 +19,16 @@ EXTERNAL SOURCES:
     :path: Flutter
   integration_test:
     :path: ".symlinks/plugins/integration_test/ios"
+  shared_sqlite_http_sync:
+    :path: ".symlinks/plugins/shared_sqlite_http_sync/ios"
   shared_sqlite_ios:
     :path: ".symlinks/plugins/shared_sqlite_ios/ios"
 
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
-  shared_sqlite_ios: cdf53c915e92b32492304459fb53400c905d5ac5
+  shared_sqlite_http_sync: 03022daf40f8912e8680edd73b6bfc5902edb911
+  shared_sqlite_ios: 62618ff2da9586a5f1c08371344d2fec3faa72d1
 
 PODFILE CHECKSUM: 3ba3a73b1b12adcf321a227a745625fe0888cc82
 
