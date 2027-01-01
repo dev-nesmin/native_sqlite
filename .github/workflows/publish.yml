@@ -23,7 +23,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-      pull-requests: read
       # Lets pub.dev verify this workflow, so no password or key is stored.
       id-token: write
     env:
@@ -33,7 +32,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require a commit of main that passed CI
+      - name: Require a commit of main whose packages passed CI
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -41,18 +40,19 @@ jobs:
             echo "::error::$TAG is not on main."
             exit 1
           }
-          # CI runs on pull requests, so look for one that brought this commit
-          # to main and was tested with exactly the same files.
-          repo="repos/$GITHUB_REPOSITORY"
-          tree="$(git rev-parse "$GITHUB_SHA^{tree}")"
-          heads="$(gh api "$repo/commits/$GITHUB_SHA/pulls" \
-            --jq '.[] | select(.merged_at != null and .base.ref == "main") | .head.sha')"
-          for head in $heads; do
-            tested="$(gh api "$repo/git/commits/$head" --jq .tree.sha)"
-            passed="$(gh api "$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success" --jq .total_count)"
-            if [[ "$tested" == "$tree" && "$passed" != 0 ]]; then exit 0; fi
+          # CI doesn't run again on main, so look for a commit that passed it
+          # and has exactly the same packages.
+          packages=(pubspec.yaml pubspec.lock shared_sqlite shared_sqlite_annotations shared_sqlite_generator)
+          tested="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=success&per_page=50" \
+            --jq '.workflow_runs[].head_sha' | sort -u)"
+          for commit in $tested; do
+            git fetch --quiet origin "$commit" 2>/dev/null || continue
+            if git diff --quiet "$commit" "$GITHUB_SHA" -- "${packages[@]}"; then
+              echo "These packages passed CI in $commit."
+              exit 0
+            fi
           done
-          echo "::error::No merged pull request with these files has passed CI."
+          echo "::error::CI has not passed for these packages."
           exit 1
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
