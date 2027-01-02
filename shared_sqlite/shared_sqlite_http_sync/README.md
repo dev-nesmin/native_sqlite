@@ -274,7 +274,7 @@ version, `SyncConflict.keepLocal` (default) sends the local one, and
 |---|---|---|
 | Android | Shortly after each change | WorkManager, once there is a connection |
 | iOS | Shortly after each change | When iOS allows, see below |
-| Web, Windows, Linux | Shortly after each change | After the next start |
+| Web, macOS, Windows, Linux | Shortly after each change | After the next start |
 
 Set `interval` to also fetch regularly. The system decides the exact time of
 background runs. After "Force stop" on Android or swiping the app away on iOS,
@@ -318,7 +318,7 @@ HttpSync.shared.sync(name: "my_app")
 - Only `https` addresses are accepted, except for this device. Set
   `allowInsecureHttp` for development.
 - Tokens and headers are stored encrypted with the Android Keystore or in the
-  iOS Keychain. On the web, Windows and Linux they stay in memory.
+  iOS Keychain. On the web, macOS, Windows and Linux they stay in memory.
 - [Encrypted fields](https://pub.dev/packages/shared_sqlite#encrypted-tables-and-fields)
   are decrypted before they are sent, so your server gets normal JSON over
   `https`, and encrypted again when they are fetched. The sync keeps the newest

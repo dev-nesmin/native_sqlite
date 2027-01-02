@@ -1,6 +1,7 @@
 ## 0.4.0
 
-- Update to shared_sqlite 0.4.0.
+- Support database export, batches in transactions and raw inserts in transactions.
+- `executeInsert` returns 0 when `INSERT OR IGNORE` skipped the row.
 
 ## 0.3.0
 

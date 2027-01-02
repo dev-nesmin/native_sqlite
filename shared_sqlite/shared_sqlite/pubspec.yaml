@@ -12,6 +12,14 @@ topics:
 screenshots:
   - description: The shared_sqlite logo.
     path: doc/logo.png
+  - description: The database inspector in Flutter DevTools shows a table.
+    path: doc/inspector-table.png
+  - description: The SQL console of the inspector runs a query.
+    path: doc/inspector-sql.png
+  - description: The inspector shows the columns and indexes of a table.
+    path: doc/inspector-schema.png
+  - description: The inspector edits a row.
+    path: doc/inspector-edit.png
 resolution: workspace
 
 environment:
@@ -28,6 +36,9 @@ flutter:
       web:
         default_package: shared_sqlite_web
       linux:
+        dartPluginClass: SharedSqliteDesktop
+        fileName: src/desktop/shared_sqlite_desktop.dart
+      macos:
         dartPluginClass: SharedSqliteDesktop
         fileName: src/desktop/shared_sqlite_desktop.dart
       windows:

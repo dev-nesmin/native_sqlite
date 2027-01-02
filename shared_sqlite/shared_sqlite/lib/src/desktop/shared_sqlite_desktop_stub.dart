@@ -1,6 +1,6 @@
 /// Web-safe placeholder used by Flutter's generated plugin registrant.
 ///
-/// The Linux and Windows registrants resolve the `dart:io` implementation
+/// The Linux, macOS and Windows registrants resolve the `dart:io` implementation
 /// instead. Other platforms may still reference this symbol while compiling,
 /// but never invoke it.
 final class SharedSqliteDesktop {

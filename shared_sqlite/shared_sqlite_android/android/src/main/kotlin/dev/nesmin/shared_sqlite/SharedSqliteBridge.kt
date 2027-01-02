@@ -137,8 +137,10 @@ class SharedSqliteBridge(private val handler: SharedSqliteReplyHandler) {
         run(id, name) { manager.endTransaction(name, transactionId, commit) }
 
     @Suppress("UNCHECKED_CAST")
-    fun batch(id: Long, name: String, operations: ByteArray) =
-        run(id, name, waits = true) { manager.batch(name, decode(operations) as List<Map<String, Any?>>) }
+    fun batch(id: Long, name: String, operations: ByteArray, transactionId: String?) =
+        run(id, name, waits = transactionId == null) {
+            manager.batch(name, decode(operations) as List<Map<String, Any?>>, transactionId)
+        }
 
     fun encryptValues(id: Long, name: String, values: ByteArray) =
         run(id, name) { decodeList(values)?.map(manager.cipher::encrypt) }
@@ -159,6 +161,9 @@ class SharedSqliteBridge(private val handler: SharedSqliteReplyHandler) {
     fun importDatabase(
         id: Long, name: String, bytes: ByteArray, directory: String?, overwrite: Boolean,
     ) = run(id, name) { manager.importDatabase(name, bytes, directory, overwrite) }
+
+    fun exportDatabase(id: Long, name: String) =
+        run(id, name, waits = true) { manager.exportDatabase(name) }
 
     fun deleteDatabase(id: Long, name: String, directory: String?) =
         run(id, name) { manager.deleteDatabase(name, directory) }

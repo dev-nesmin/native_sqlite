@@ -27,8 +27,8 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
-  shared_sqlite_http_sync: 1f2fe8c1ad057a4d00259c1e130a12a7dec141b8
-  shared_sqlite_ios: 1c1566e8b5ab3c43c7d730d40251dd9e0ae4eeff
+  shared_sqlite_http_sync: 59e35ba7ca60c6f904259598c34382198d3e2907
+  shared_sqlite_ios: 79360d1d384a8a73bdc01c7ebe9cf2862525f411
 
 PODFILE CHECKSUM: 3ba3a73b1b12adcf321a227a745625fe0888cc82
 

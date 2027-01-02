@@ -227,9 +227,9 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
   ) async {
     final db = _getDatabase(databaseName);
     try {
-      _executeSingle(db, sql, arguments ?? const []);
+      final id = _runInsert(db, sql, arguments);
       await _persist();
-      return db.lastInsertRowId;
+      return id;
     } on SharedSqliteException {
       rethrow;
     } catch (e) {
@@ -433,6 +433,18 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
   }
 
   @override
+  Future<int> transactionExecuteInsert(
+    String databaseName,
+    String transactionId,
+    String sql,
+    List<Object?>? arguments,
+  ) async => _runInsert(
+    _transactionDatabase(databaseName, transactionId),
+    sql,
+    arguments,
+  );
+
+  @override
   Future<QueryResult> transactionQuery(
     String databaseName,
     String transactionId,
@@ -521,6 +533,16 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
   }
 
   @override
+  Future<List<Object?>> transactionBatch(
+    String databaseName,
+    String transactionId,
+    List<Map<String, Object?>> operations,
+  ) async {
+    final db = _transactionDatabase(databaseName, transactionId);
+    return [for (final operation in operations) _batchOperation(db, operation)];
+  }
+
+  @override
   Future<String> getDatabasePath(
     String databaseName, {
     String? directory,
@@ -589,6 +611,24 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
   }
 
   @override
+  Future<Uint8List> exportDatabase(String databaseName) async {
+    _getDatabase(databaseName);
+    final storage = (await _ensureInitialized()).storage;
+    // The journal is in memory, so between transactions the file is complete.
+    final opened = storage.xOpen(
+      Sqlite3Filename(_path(databaseName)),
+      SqlFlag.SQLITE_OPEN_READWRITE,
+    );
+    try {
+      final bytes = Uint8List(opened.file.xFileSize());
+      opened.file.xRead(bytes, 0);
+      return bytes;
+    } finally {
+      opened.file.xClose();
+    }
+  }
+
+  @override
   Future<void> deleteDatabase(
     String databaseName, {
     String? directory,
@@ -638,6 +678,12 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
           (operation['arguments'] as List?)?.cast<Object?>() ?? const [],
         );
         return db.updatedRows;
+      case 'executeInsert':
+        return _runInsert(
+          db,
+          operation['sql'] as String,
+          (operation['arguments'] as List?)?.cast<Object?>(),
+        );
       case 'query':
         final result = _selectSingle(
           db,
@@ -691,6 +737,13 @@ class SharedSqliteWeb extends SharedSqlitePlatform {
       default:
         throw ArgumentError.value(type, 'type', 'Unknown batch operation');
     }
+  }
+
+  /// Returns the new row ID, or 0 if [sql] inserted no row.
+  int _runInsert(CommonDatabase db, String sql, List<Object?>? arguments) {
+    final before = _totalChanges(db);
+    _executeSingle(db, sql, arguments ?? const []);
+    return _totalChanges(db) == before ? 0 : db.lastInsertRowId;
   }
 
   void _executeSingle(

@@ -1,6 +1,7 @@
 ## 0.4.0
 
 - Add `HttpSync.stopDatabase` and `HttpSync.resetDatabase`, which stop and forget a sync without starting it first.
+- Support macOS, where the sync runs while the app is open.
 
 ## 0.3.0
 

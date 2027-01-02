@@ -476,8 +476,10 @@ public class SharedSqliteManager {
                               arguments: [Any?]? = nil,
                               transactionId: String? = nil) throws -> Int64 {
         return try write(name: name, table: nil, transactionId: transactionId) { db in
+            let changesBefore = sqlite3_total_changes(db)
             try executeInternal(db: db, sql: sql, arguments: arguments)
-            return sqlite3_last_insert_rowid(db)
+            // `INSERT OR IGNORE` leaves the row ID of an earlier insert.
+            return sqlite3_total_changes(db) == changesBefore ? 0 : sqlite3_last_insert_rowid(db)
         }
     }
 
@@ -739,61 +741,80 @@ public class SharedSqliteManager {
         }
     }
 
-    public func batch(name: String, operations: [[String: Any]]) throws -> [Any] {
+    /// Runs `operations` in the given transaction, or in one of their own.
+    public func batch(name: String, operations: [[String: Any]],
+                      transactionId: String? = nil) throws -> [Any] {
+        if let transactionId = transactionId {
+            return try runBatch(name: name, operations: operations, transactionId: transactionId)
+        }
         let transactionId = "batch-\(UUID().uuidString)"
         try beginTransaction(name: name, transactionId: transactionId)
         do {
-            let results: [Any] = try operations.map { operation in
-                let type = operation["type"] as? String
-                switch type {
-                case "execute":
-                    return try execute(
-                        name: name,
-                        sql: operation["sql"] as! String,
-                        arguments: operation["arguments"] as? [Any?],
-                        transactionId: transactionId
-                    )
-                case "query":
-                    return try query(
-                        name: name,
-                        sql: operation["sql"] as! String,
-                        arguments: operation["arguments"] as? [Any?],
-                        transactionId: transactionId
-                    )
-                case "insert":
-                    return try insert(
-                        name: name,
-                        table: operation["table"] as! String,
-                        values: operation["values"] as! [String: Any?],
-                        transactionId: transactionId
-                    )
-                case "update":
-                    return try update(
-                        name: name,
-                        table: operation["table"] as! String,
-                        values: operation["values"] as! [String: Any?],
-                        whereClause: operation["where"] as? String,
-                        whereArgs: operation["whereArgs"] as? [Any?],
-                        transactionId: transactionId
-                    )
-                case "delete":
-                    return try delete(
-                        name: name,
-                        table: operation["table"] as! String,
-                        whereClause: operation["where"] as? String,
-                        whereArgs: operation["whereArgs"] as? [Any?],
-                        transactionId: transactionId
-                    )
-                default:
-                    throw NSError(domain: "SharedSqlite", code: Int(SQLITE_MISUSE),
-                                userInfo: [NSLocalizedDescriptionKey: "Unknown batch operation: \(type ?? "nil")"])
-                }
-            }
+            let results = try runBatch(
+                name: name, operations: operations, transactionId: transactionId
+            )
             try endTransaction(name: name, transactionId: transactionId, commit: true)
             return results
         } catch {
             try? endTransaction(name: name, transactionId: transactionId, commit: false)
             throw error
+        }
+    }
+
+    private func runBatch(name: String, operations: [[String: Any]],
+                          transactionId: String) throws -> [Any] {
+        try operations.map { operation in
+            let type = operation["type"] as? String
+            switch type {
+            case "execute":
+                return try execute(
+                    name: name,
+                    sql: operation["sql"] as! String,
+                    arguments: operation["arguments"] as? [Any?],
+                    transactionId: transactionId
+                )
+            case "executeInsert":
+                return try executeInsert(
+                    name: name,
+                    sql: operation["sql"] as! String,
+                    arguments: operation["arguments"] as? [Any?],
+                    transactionId: transactionId
+                )
+            case "query":
+                return try query(
+                    name: name,
+                    sql: operation["sql"] as! String,
+                    arguments: operation["arguments"] as? [Any?],
+                    transactionId: transactionId
+                )
+            case "insert":
+                return try insert(
+                    name: name,
+                    table: operation["table"] as! String,
+                    values: operation["values"] as! [String: Any?],
+                    transactionId: transactionId
+                )
+            case "update":
+                return try update(
+                    name: name,
+                    table: operation["table"] as! String,
+                    values: operation["values"] as! [String: Any?],
+                    whereClause: operation["where"] as? String,
+                    whereArgs: operation["whereArgs"] as? [Any?],
+                    transactionId: transactionId
+                )
+            case "delete":
+                return try delete(
+                    name: name,
+                    table: operation["table"] as! String,
+                    whereClause: operation["where"] as? String,
+                    whereArgs: operation["whereArgs"] as? [Any?],
+                    transactionId: transactionId
+                )
+            default:
+                throw NSError(domain: "SharedSqlite", code: Int(SQLITE_MISUSE),
+                            userInfo: [NSLocalizedDescriptionKey: "Unknown batch operation: \(type ?? "nil")"])
+            }
         }
     }
 
@@ -908,6 +929,47 @@ public class SharedSqliteManager {
                 }
             }
             try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        }
+    }
+
+    /// Returns a consistent copy of an open database as the bytes of its file.
+    ///
+    /// The write-ahead log is moved into the file first, and other writers wait
+    /// while the file is read.
+    public func exportDatabase(name: String) throws -> Data {
+        let isReadOnly = try connection(named: name).config.readOnly
+        return try withConnection(name: name) { db in
+            guard let file = sqlite3_db_filename(db, "main") else {
+                throw NSError(domain: "SharedSqlite", code: -1,
+                            userInfo: [NSLocalizedDescriptionKey: "Database '\(name)' has no file"])
+            }
+            let path = String(cString: file)
+            func isLogEmpty() -> Bool {
+                let attributes = try? FileManager.default.attributesOfItem(atPath: path + "-wal")
+                return (attributes?[.size] as? NSNumber)?.int64Value ?? 0 == 0
+            }
+            func read() throws -> Data { try Data(contentsOf: URL(fileURLWithPath: path)) }
+            if isReadOnly {
+                guard isLogEmpty() else {
+                    throw NSError(domain: "SharedSqlite", code: -1,
+                                userInfo: [NSLocalizedDescriptionKey: "Open database '\(name)' for writing to export it: its write-ahead log is in use"])
+                }
+                return try read()
+            }
+            for _ in 0..<10 {
+                let statement = try prepareStatement(db: db, sql: "PRAGMA wal_checkpoint(TRUNCATE)")
+                // SQLite reports a log that is in use as a row, not an error.
+                let isBusy = sqlite3_step(statement) != SQLITE_ROW
+                    || sqlite3_column_int(statement, 0) != 0
+                sqlite3_finalize(statement)
+                guard !isBusy else { continue }
+                try executeInternal(db: db, sql: "BEGIN IMMEDIATE")
+                defer { try? executeInternal(db: db, sql: "ROLLBACK") }
+                // Another process may have written before this transaction.
+                if isLogEmpty() { return try read() }
+            }
+            throw NSError(domain: "SharedSqlite", code: Int(SQLITE_BUSY),
+                        userInfo: [NSLocalizedDescriptionKey: "Another connection is using the write-ahead log of '\(name)'"])
         }
     }
 
@@ -1041,6 +1103,8 @@ public class SharedSqliteManager {
     /// NSNull to nil.
     static func unwrap(_ value: Any?) -> Any? {
         guard let value = value, !(value is NSNull) else { return nil }
+        // The usual types need no reflection, which is slow.
+        if value is String || value is NSNumber || value is Data { return value }
         let mirror = Mirror(reflecting: value)
         if mirror.displayStyle == .optional {
             return unwrap(mirror.children.first?.value)

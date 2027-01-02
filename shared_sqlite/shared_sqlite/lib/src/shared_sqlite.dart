@@ -10,7 +10,8 @@ import 'uuid.dart';
 
 final Object _transactionZoneKey = Object();
 
-/// SQLite conflict resolution used by [SharedSqliteDatabase.insert].
+/// What SQLite does with a row that violates a constraint, for the inserts and
+/// updates of [SharedSqliteExecutor] and [SharedSqliteBatch].
 enum ConflictAlgorithm {
   /// Roll back the current transaction when a constraint fails.
   rollback,
@@ -173,6 +174,55 @@ abstract final class SharedSqlite {
     return open(config);
   }
 
+  /// Writes [bytes], a complete SQLite file, as the database [databaseName].
+  ///
+  /// Use it to restore what [SharedSqliteDatabase.exportBytes] returned. The
+  /// database must be closed, and [overwrite] must be true if it exists.
+  /// Encrypted fields can only be read on the device that encrypted them.
+  static Future<void> importDatabase(
+    String databaseName,
+    Uint8List bytes, {
+    String? directory,
+    String? iosAppGroup,
+    bool overwrite = false,
+  }) async {
+    final location = DatabaseConfig(
+      name: databaseName,
+      directory: directory,
+      iosAppGroup: iosAppGroup,
+    );
+    if (!_isDatabaseFile(bytes)) {
+      throw ArgumentError('The bytes are not a SQLite database.', 'bytes');
+    }
+    if (isOpen(databaseName)) {
+      throw StateError(
+        'Close every handle for "$databaseName" before importing it.',
+      );
+    }
+    final platform = _platform;
+    if (!overwrite &&
+        await platform.databaseExists(
+          databaseName,
+          directory: location.directory,
+          iosAppGroup: location.iosAppGroup,
+        )) {
+      throw StateError('Database "$databaseName" already exists.');
+    }
+    await platform.importDatabase(
+      databaseName,
+      bytes,
+      directory: location.directory,
+      iosAppGroup: location.iosAppGroup,
+      overwrite: overwrite,
+    );
+  }
+
+  static bool _isDatabaseFile(Uint8List bytes) {
+    final header = 'SQLite format 3\x00'.codeUnits;
+    return bytes.length > header.length &&
+        listEquals(bytes.sublist(0, header.length), header);
+  }
+
   /// Gets the deterministic platform path for [databaseName].
   ///
   /// Prefer [SharedSqliteDatabase.path] when the database is already open.
@@ -258,15 +308,116 @@ sealed class SharedSqliteExecutor {
   /// Executes a query and returns its columns and rows.
   Future<QueryResult> query(String sql, [List<Object?>? arguments]);
 
+  /// Queries [table] without writing the whole SQL statement.
+  ///
+  /// ```dart
+  /// final result = await db.queryTable(
+  ///   'notes',
+  ///   columns: ['id', 'title'],
+  ///   where: 'archived = ?',
+  ///   whereArgs: [0],
+  ///   orderBy: 'created_at DESC',
+  ///   limit: 20,
+  /// );
+  /// ```
+  ///
+  /// [columns] holds column names or expressions such as `count(*) AS total`.
+  /// All parts except [table] and [whereArgs] are SQL, so never build them from
+  /// user input.
+  Future<QueryResult> queryTable(
+    String table, {
+    bool distinct = false,
+    List<String>? columns,
+    String? where,
+    List<Object?>? whereArgs,
+    String? groupBy,
+    String? having,
+    String? orderBy,
+    int? limit,
+    int? offset,
+  }) => query(
+    _selectSql(
+      table,
+      distinct: distinct,
+      columns: columns,
+      where: where,
+      whereArgs: whereArgs,
+      groupBy: groupBy,
+      having: having,
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
+    ),
+    whereArgs,
+  );
+
+  /// Reads the result of the SELECT statement [sql] in pages of [pageSize]
+  /// rows, so that a large result is never in memory as a whole.
+  ///
+  /// ```dart
+  /// await for (final page in db.queryPages('SELECT * FROM logs ORDER BY id')) {
+  ///   sink.writeAll(page.rows, '\n');
+  /// }
+  /// ```
+  ///
+  /// Each page is its own query, so [sql] needs an `ORDER BY` with a unique
+  /// order. Rows that are added or deleted meanwhile can shift the pages; call
+  /// this on a transaction to read one unchanged state.
+  Stream<QueryResult> queryPages(
+    String sql, {
+    List<Object?>? arguments,
+    int pageSize = 500,
+  }) async* {
+    RangeError.checkNotNegative(pageSize - 1, 'pageSize');
+    final select = sql.trim().replaceFirst(RegExp(r';$'), '');
+    for (var offset = 0; ; offset += pageSize) {
+      // The line break ends a comment at the end of the statement.
+      final page = await query(
+        'SELECT * FROM ($select\n) LIMIT $pageSize OFFSET $offset',
+        arguments,
+      );
+      if (page.rows.isNotEmpty) yield page;
+      if (page.rows.length < pageSize) return;
+    }
+  }
+
+  /// Executes a raw INSERT and returns its SQLite row ID, or 0 if it inserted
+  /// no row, as with `INSERT OR IGNORE`.
+  Future<int> executeInsert(String sql, [List<Object?>? arguments]);
+
   /// Inserts [values] into [table] and returns the inserted row ID.
-  Future<int> insert(String table, Map<String, Object?> values);
+  ///
+  /// Returns 0 if [ConflictAlgorithm.ignore] skipped the row.
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
+  });
 
   /// Inserts all [rows] into [table] and returns their row IDs in order.
   ///
-  /// Either every row is inserted or none. Outside a transaction this is one
-  /// native call, which makes it the fastest way to insert many rows. In a
-  /// transaction, let the error of a failed row end the transaction.
-  Future<List<int>> insertAll(String table, List<Map<String, Object?>> rows);
+  /// Either every row is inserted or none, except for the rows that
+  /// [ConflictAlgorithm.ignore] skips, whose ID is 0. This is one native call,
+  /// which makes it the fastest way to insert many rows. In a transaction, let
+  /// the error of a failed row end the transaction.
+  Future<List<int>> insertAll(
+    String table,
+    List<Map<String, Object?>> rows, {
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
+  }) async {
+    final batch = this.batch();
+    if (rows.isEmpty) return const [];
+    for (final row in rows) {
+      batch.insert(table, row, conflictAlgorithm: conflictAlgorithm);
+    }
+    return (await batch.commit()).cast<int>();
+  }
+
+  /// Creates a batch whose operations are sent in one platform call.
+  ///
+  /// Outside a transaction, the batch is its own transaction. Inside one, let
+  /// the error of a failed operation end the transaction.
+  SharedSqliteBatch batch();
 
   /// Inserts [values] or updates the row matching [conflictColumns].
   ///
@@ -286,6 +437,7 @@ sealed class SharedSqliteExecutor {
     Map<String, Object?> values, {
     String? where,
     List<Object?>? whereArgs,
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
   });
 
   /// Deletes matching rows from [table] and returns the affected-row count.
@@ -342,7 +494,7 @@ sealed class SharedSqliteExecutor {
 ///
 /// A handle is tied to exactly one database. Calling [close] releases this
 /// handle's reference; subsequent operations on it throw [StateError].
-final class SharedSqliteDatabase implements SharedSqliteExecutor {
+final class SharedSqliteDatabase extends SharedSqliteExecutor {
   SharedSqliteDatabase._({
     required this._platform,
     required this.config,
@@ -377,7 +529,7 @@ final class SharedSqliteDatabase implements SharedSqliteExecutor {
     return _runWrite(() => _platform.execute(name, sql, arguments));
   }
 
-  /// Executes a raw INSERT and returns its SQLite row ID.
+  @override
   Future<int> executeInsert(String sql, [List<Object?>? arguments]) {
     return _runWrite(() => _platform.executeInsert(name, sql, arguments));
   }
@@ -473,7 +625,6 @@ final class SharedSqliteDatabase implements SharedSqliteExecutor {
   /// not emitted here.
   Stream<Set<String>> get tableChanges => _state.changes;
 
-  /// Inserts [values] into [table] and returns the inserted row ID.
   @override
   Future<int> insert(
     String table,
@@ -481,37 +632,16 @@ final class SharedSqliteDatabase implements SharedSqliteExecutor {
     ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
   }) {
     if (values.isEmpty) throw ArgumentError('Values cannot be empty.');
-    if (conflictAlgorithm == ConflictAlgorithm.abort) {
-      return _runWrite(
-        () => _platform.insert(name, table, values),
-        tables: {table},
-      );
-    }
-    final entries = values.entries.toList();
-    final columns = entries
-        .map((entry) => quoteSqlIdentifier(entry.key))
-        .join(', ');
-    final placeholders = List.filled(entries.length, '?').join(', ');
-    final algorithm = conflictAlgorithm.name.toUpperCase();
-    return executeInsert(
-      'INSERT OR $algorithm INTO ${quoteSqlIdentifier(table)} '
-      '($columns) VALUES ($placeholders)',
-      entries.map((entry) => entry.value).toList(),
+    return _runWrite(
+      () => conflictAlgorithm == ConflictAlgorithm.abort
+          ? _platform.insert(name, table, values)
+          : _platform.executeInsert(
+              name,
+              _insertSql(table, values, conflictAlgorithm),
+              [...values.values],
+            ),
+      tables: {table},
     );
-  }
-
-  @override
-  Future<List<int>> insertAll(
-    String table,
-    List<Map<String, Object?>> rows,
-  ) async {
-    _checkOpen();
-    if (rows.isEmpty) return const [];
-    final batch = this.batch();
-    for (final row in rows) {
-      batch.insert(table, row);
-    }
-    return (await batch.commit()).cast<int>();
   }
 
   @override
@@ -533,16 +663,23 @@ final class SharedSqliteDatabase implements SharedSqliteExecutor {
     Map<String, Object?> values, {
     String? where,
     List<Object?>? whereArgs,
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
   }) {
     _validateWhereArguments(where, whereArgs);
     return _runWrite(
-      () => _platform.update(
-        name,
-        table,
-        values,
-        where: where,
-        whereArgs: whereArgs,
-      ),
+      () => conflictAlgorithm == ConflictAlgorithm.abort
+          ? _platform.update(
+              name,
+              table,
+              values,
+              where: where,
+              whereArgs: whereArgs,
+            )
+          : _platform.execute(
+              name,
+              _updateSql(table, values, where, conflictAlgorithm),
+              [...values.values, ...?whereArgs],
+            ),
       tables: {table},
     );
   }
@@ -658,10 +795,33 @@ final class SharedSqliteDatabase implements SharedSqliteExecutor {
     }
   });
 
-  /// Creates a batch whose operations are sent in one platform call.
+  /// Returns a copy of the whole database as the bytes of a SQLite file, for a
+  /// backup or for moving the data.
+  ///
+  /// Write it back with [SharedSqlite.importDatabase]. The file is in memory as
+  /// a whole, and encrypted fields stay encrypted: only this device can read
+  /// them.
+  ///
+  /// Throws a [SharedSqliteException] with result code 5 (`SQLITE_BUSY`) if
+  /// another connection keeps using the file.
+  Future<Uint8List> exportBytes() => _run(() => _platform.exportDatabase(name));
+
+  @override
   SharedSqliteBatch batch() {
     _checkOpen();
-    return SharedSqliteBatch._(this);
+    return SharedSqliteBatch._(_commitBatch);
+  }
+
+  Future<List<Object?>> _commitBatch(SharedSqliteBatch batch) async {
+    final results = await _run(
+      () => _platform.executeBatch(name, List.unmodifiable(batch._operations)),
+    );
+    if (batch._hasUnknownChanges || batch._changedTables.isNotEmpty) {
+      _state.notifyChanges(
+        batch._hasUnknownChanges ? const {} : batch._changedTables,
+      );
+    }
+    return results;
   }
 
   /// Releases this handle's reference to the shared platform connection.
@@ -717,7 +877,7 @@ final class SharedSqliteDatabase implements SharedSqliteExecutor {
 /// Operations available inside [SharedSqliteDatabase.transaction].
 ///
 /// Pass it to generated repositories and query builders to use them there.
-final class SharedSqliteTransaction implements SharedSqliteExecutor {
+final class SharedSqliteTransaction extends SharedSqliteExecutor {
   SharedSqliteTransaction._({
     required this._platform,
     required this.databaseName,
@@ -757,22 +917,59 @@ final class SharedSqliteTransaction implements SharedSqliteExecutor {
   }
 
   @override
-  Future<int> insert(String table, Map<String, Object?> values) {
+  Future<int> executeInsert(String sql, [List<Object?>? arguments]) {
     _checkActive();
-    _recordTable(table);
-    return _platform.transactionInsert(
+    _hasChanges = true;
+    _hasUnknownChanges = true;
+    return _platform.transactionExecuteInsert(
       databaseName,
       transactionId,
-      table,
-      values,
+      sql,
+      arguments,
     );
   }
 
   @override
-  Future<List<int>> insertAll(
+  Future<int> insert(
     String table,
-    List<Map<String, Object?>> rows,
-  ) async => [for (final row in rows) await insert(table, row)];
+    Map<String, Object?> values, {
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
+  }) {
+    _checkActive();
+    if (values.isEmpty) throw ArgumentError('Values cannot be empty.');
+    _recordTable(table);
+    if (conflictAlgorithm == ConflictAlgorithm.abort) {
+      return _platform.transactionInsert(
+        databaseName,
+        transactionId,
+        table,
+        values,
+      );
+    }
+    return _platform.transactionExecuteInsert(
+      databaseName,
+      transactionId,
+      _insertSql(table, values, conflictAlgorithm),
+      [...values.values],
+    );
+  }
+
+  @override
+  SharedSqliteBatch batch() {
+    _checkActive();
+    return SharedSqliteBatch._((batch) {
+      _checkActive();
+      _hasUnknownChanges |= batch._hasUnknownChanges;
+      _hasChanges |=
+          batch._hasUnknownChanges || batch._changedTables.isNotEmpty;
+      _changedTables.addAll(batch._changedTables);
+      return _platform.transactionBatch(
+        databaseName,
+        transactionId,
+        List.unmodifiable(batch._operations),
+      );
+    });
+  }
 
   @override
   Future<int> upsert(
@@ -792,10 +989,19 @@ final class SharedSqliteTransaction implements SharedSqliteExecutor {
     Map<String, Object?> values, {
     String? where,
     List<Object?>? whereArgs,
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
   }) {
     _checkActive();
     _recordTable(table);
     _validateWhereArguments(where, whereArgs);
+    if (conflictAlgorithm != ConflictAlgorithm.abort) {
+      return _platform.transactionExecute(
+        databaseName,
+        transactionId,
+        _updateSql(table, values, where, conflictAlgorithm),
+        [...values.values, ...?whereArgs],
+      );
+    }
     return _platform.transactionUpdate(
       databaseName,
       transactionId,
@@ -865,40 +1071,110 @@ final class SharedSqliteTransaction implements SharedSqliteExecutor {
 
 /// A collection of parameterized operations committed in one platform call.
 final class SharedSqliteBatch {
-  SharedSqliteBatch._(this._database);
+  SharedSqliteBatch._(this._commit);
 
-  final SharedSqliteDatabase _database;
+  final Future<List<Object?>> Function(SharedSqliteBatch batch) _commit;
   final List<Map<String, Object?>> _operations = [];
+  final Set<String> _changedTables = {};
+  bool _hasUnknownChanges = false;
   bool _committed = false;
 
+  /// Number of operations added so far.
+  int get length => _operations.length;
+
+  /// Adds a statement whose result is its affected-row count.
   void execute(String sql, [List<Object?>? arguments]) {
     _add({'type': 'execute', 'sql': sql, 'arguments': arguments});
+    _hasUnknownChanges = true;
   }
 
+  /// Adds a raw INSERT whose result is its row ID, or 0 if it inserted no row.
+  void executeInsert(String sql, [List<Object?>? arguments]) {
+    _add({'type': 'executeInsert', 'sql': sql, 'arguments': arguments});
+    _hasUnknownChanges = true;
+  }
+
+  /// Adds a query whose result is a [QueryResult].
   void query(String sql, [List<Object?>? arguments]) {
     _add({'type': 'query', 'sql': sql, 'arguments': arguments});
   }
 
-  void insert(String table, Map<String, Object?> values) {
-    _add({'type': 'insert', 'table': table, 'values': values});
+  /// Adds a query like [SharedSqliteExecutor.queryTable].
+  void queryTable(
+    String table, {
+    bool distinct = false,
+    List<String>? columns,
+    String? where,
+    List<Object?>? whereArgs,
+    String? groupBy,
+    String? having,
+    String? orderBy,
+    int? limit,
+    int? offset,
+  }) => query(
+    _selectSql(
+      table,
+      distinct: distinct,
+      columns: columns,
+      where: where,
+      whereArgs: whereArgs,
+      groupBy: groupBy,
+      having: having,
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
+    ),
+    whereArgs,
+  );
+
+  /// Adds an insert whose result is its row ID, or 0 if
+  /// [ConflictAlgorithm.ignore] skipped the row.
+  void insert(
+    String table,
+    Map<String, Object?> values, {
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
+  }) {
+    if (values.isEmpty) throw ArgumentError('Values cannot be empty.');
+    _add(
+      conflictAlgorithm == ConflictAlgorithm.abort
+          ? {'type': 'insert', 'table': table, 'values': values}
+          : {
+              'type': 'executeInsert',
+              'sql': _insertSql(table, values, conflictAlgorithm),
+              'arguments': [...values.values],
+            },
+    );
+    _changedTables.add(table);
   }
 
+  /// Adds an update whose result is its affected-row count.
   void update(
     String table,
     Map<String, Object?> values, {
     String? where,
     List<Object?>? whereArgs,
+    ConflictAlgorithm conflictAlgorithm = ConflictAlgorithm.abort,
   }) {
     _validateWhereArguments(where, whereArgs);
-    _add({
-      'type': 'update',
-      'table': table,
-      'values': values,
-      'where': where,
-      'whereArgs': whereArgs,
-    });
+    _add(
+      conflictAlgorithm == ConflictAlgorithm.abort
+          ? {
+              'type': 'update',
+              'table': table,
+              'values': values,
+              'where': where,
+              'whereArgs': whereArgs,
+            }
+          : {
+              'type': 'execute',
+              'sql': _updateSql(table, values, where, conflictAlgorithm),
+              'arguments': [...values.values, ...?whereArgs],
+            },
+    );
+    _changedTables.add(table);
   }
 
+  /// Adds a delete whose result is its affected-row count.
   void delete(String table, {String? where, List<Object?>? whereArgs}) {
     _validateWhereArguments(where, whereArgs);
     _add({
@@ -907,42 +1183,14 @@ final class SharedSqliteBatch {
       'where': where,
       'whereArgs': whereArgs,
     });
+    _changedTables.add(table);
   }
 
+  /// Runs the operations and returns the result of each, in order.
   Future<List<Object?>> commit() async {
     if (_committed) throw StateError('This batch has already been committed.');
     _committed = true;
-    final results = await _database._run(
-      () => _database._platform.executeBatch(
-        _database.name,
-        List.unmodifiable(_operations),
-      ),
-    );
-    final changedTables = <String>{};
-    var hasUnknownChanges = false;
-    for (final operation in _operations) {
-      switch (operation['type']) {
-        case 'insert':
-          changedTables.add(operation['table']! as String);
-          break;
-        case 'update':
-          changedTables.add(operation['table']! as String);
-          break;
-        case 'delete':
-          changedTables.add(operation['table']! as String);
-          break;
-        case 'execute':
-          hasUnknownChanges = true;
-          break;
-        case 'query':
-          break;
-      }
-    }
-    if (hasUnknownChanges || changedTables.isNotEmpty) {
-      _database._state.notifyChanges(
-        hasUnknownChanges ? const {} : changedTables,
-      );
-    }
+    final results = await _commit(this);
     if (results.length != _operations.length) {
       throw StateError(
         'Batch returned ${results.length} results for '
@@ -965,6 +1213,67 @@ final class SharedSqliteBatch {
     _operations.add(operation);
   }
 }
+
+String _insertSql(
+  String table,
+  Map<String, Object?> values,
+  ConflictAlgorithm conflictAlgorithm,
+) {
+  final columns = values.keys.map(quoteSqlIdentifier).join(', ');
+  final placeholders = List.filled(values.length, '?').join(', ');
+  return 'INSERT OR ${conflictAlgorithm.name.toUpperCase()} '
+      'INTO ${quoteSqlIdentifier(table)} ($columns) VALUES ($placeholders)';
+}
+
+String _updateSql(
+  String table,
+  Map<String, Object?> values,
+  String? where,
+  ConflictAlgorithm conflictAlgorithm,
+) {
+  if (values.isEmpty) throw ArgumentError('Values cannot be empty.');
+  final assignments = values.keys
+      .map((column) => '${quoteSqlIdentifier(column)} = ?')
+      .join(', ');
+  return 'UPDATE OR ${conflictAlgorithm.name.toUpperCase()} '
+      '${quoteSqlIdentifier(table)} SET $assignments${_clause('WHERE', where)}';
+}
+
+final _plainName = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+String _selectSql(
+  String table, {
+  required bool distinct,
+  required List<String>? columns,
+  required String? where,
+  required List<Object?>? whereArgs,
+  required String? groupBy,
+  required String? having,
+  required String? orderBy,
+  required int? limit,
+  required int? offset,
+}) {
+  _validateWhereArguments(where, whereArgs);
+  if (having != null && groupBy == null) {
+    throw ArgumentError.value(having, 'having', 'requires groupBy');
+  }
+  // SQLite reads an unknown name in double quotes as text, but not one in
+  // backticks.
+  final selected = columns == null || columns.isEmpty
+      ? '*'
+      : columns
+            .map((name) => _plainName.hasMatch(name) ? '`$name`' : name)
+            .join(', ');
+  return 'SELECT ${distinct ? 'DISTINCT ' : ''}$selected '
+      'FROM ${quoteSqlIdentifier(table)}'
+      '${_clause('WHERE', where)}${_clause('GROUP BY', groupBy)}'
+      '${_clause('HAVING', having)}${_clause('ORDER BY', orderBy)}'
+      '${limit == null && offset == null ? '' : ' LIMIT ${limit ?? -1}'}'
+      '${offset == null ? '' : ' OFFSET $offset'}';
+}
+
+String _clause(String keyword, String? sql) =>
+    sql == null || sql.trim().isEmpty ? '' : ' $keyword $sql';
 
 Future<List<Map<String, Object?>>> _encryptRows(
   SharedSqlitePlatform platform,

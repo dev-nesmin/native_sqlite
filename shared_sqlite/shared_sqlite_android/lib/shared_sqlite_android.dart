@@ -192,8 +192,18 @@ class SharedSqliteAndroid extends NativeBridgePlatform {
   );
 
   @override
-  void sendBatch(int id, String name, Uint8List operations) => using(
-    (arena) => _bridge.batch(id, name.toJava(arena), operations.toJava(arena)),
+  void sendBatch(
+    int id,
+    String name,
+    Uint8List operations,
+    String? transactionId,
+  ) => using(
+    (arena) => _bridge.batch(
+      id,
+      name.toJava(arena),
+      operations.toJava(arena),
+      transactionId?.toJava(arena),
+    ),
   );
 
   @override
@@ -262,6 +272,10 @@ class SharedSqliteAndroid extends NativeBridgePlatform {
       ),
     );
   }
+
+  @override
+  void sendExportDatabase(int id, String name) =>
+      using((arena) => _bridge.exportDatabase(id, name.toJava(arena)));
 
   @override
   void sendDeleteDatabase(

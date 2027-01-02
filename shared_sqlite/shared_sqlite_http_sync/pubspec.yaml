@@ -26,6 +26,9 @@ flutter:
       linux:
         dartPluginClass: HttpSyncDesktop
         dartFileName: src/desktop_plugin.dart
+      macos:
+        dartPluginClass: HttpSyncDesktop
+        dartFileName: src/desktop_plugin.dart
       web:
         pluginClass: HttpSyncWeb
         fileName: src/web_plugin.dart

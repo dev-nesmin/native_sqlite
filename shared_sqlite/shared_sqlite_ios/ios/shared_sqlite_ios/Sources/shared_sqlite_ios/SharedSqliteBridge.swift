@@ -132,9 +132,11 @@ public final class SharedSqliteBridge: NSObject {
         }
     }
 
-    @objc public func batch(id: Int64, name: String, operations: Data) {
-        run(id, name, waits: true) {
-            try Self.manager.batch(name: name, operations: Self.batchOperations(operations))
+    @objc public func batch(id: Int64, name: String, operations: Data,
+                            transactionId: String?) {
+        run(id, name, waits: transactionId == nil) {
+            try Self.manager.batch(name: name, operations: Self.batchOperations(operations),
+                                   transactionId: transactionId)
                 .map { value -> Any in
                     if let query = value as? [String: Any] { return Self.queryReply(query) }
                     return value
@@ -185,6 +187,12 @@ public final class SharedSqliteBridge: NSObject {
                 name: name, data: bytes, directory: directory,
                 iosAppGroup: iosAppGroup, overwrite: overwrite
             )
+        }
+    }
+
+    @objc public func exportDatabase(id: Int64, name: String) {
+        run(id, name, waits: true) {
+            FlutterStandardTypedData(bytes: try Self.manager.exportDatabase(name: name))
         }
     }
 

@@ -5,7 +5,8 @@ import 'package:shared_sqlite_platform_interface/shared_sqlite_platform_interfac
 
 import '../testing/shared_sqlite_ffi.dart';
 
-/// Dart-only SQLite implementation for Windows and Linux Flutter apps.
+/// Dart-only SQLite implementation for macOS, Windows and Linux Flutter
+/// apps.
 ///
 /// It uses the same `package:sqlite3` FFI backend and conformance-tested
 /// behavior as [SharedSqliteFfi], while storing databases in a persistent
@@ -52,6 +53,11 @@ final class SharedSqliteDesktop extends SharedSqliteFfi {
           '$home${Platform.pathSeparator}.local'
               '${Platform.pathSeparator}share';
       return _appDirectory(base);
+    }
+    if (Platform.isMacOS) {
+      // In a sandboxed app, HOME is the app's own container.
+      final home = environment['HOME'] ?? Directory.current.path;
+      return _appDirectory('$home/Library/Application Support');
     }
     return Directory(
       '${Directory.current.path}${Platform.pathSeparator}.shared_sqlite',

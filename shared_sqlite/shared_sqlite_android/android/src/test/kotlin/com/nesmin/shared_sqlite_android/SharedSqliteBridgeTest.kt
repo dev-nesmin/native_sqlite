@@ -87,9 +87,9 @@ class SharedSqliteBridgeTest {
             mapOf("type" to "query", "sql" to "SELECT 1", "arguments" to null),
         )
         val selected = mapOf("columns" to listOf("value"), "rows" to listOf(listOf(1L)))
-        `when`(manager.batch("db", operations)).thenReturn(listOf(1, selected))
+        `when`(manager.batch("db", operations, null)).thenReturn(listOf(1, selected))
 
-        bridge.batch(1, "db", encode(operations))
+        bridge.batch(1, "db", encode(operations), null)
 
         assertEquals(listOf(true, listOf(1, selected)), replies[1])
     }

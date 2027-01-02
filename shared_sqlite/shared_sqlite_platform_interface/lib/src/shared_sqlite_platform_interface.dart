@@ -144,6 +144,19 @@ abstract class SharedSqlitePlatform extends PlatformInterface {
     throw UnimplementedError('transactionExecute() has not been implemented.');
   }
 
+  /// Runs an INSERT inside an interactive transaction and returns its row ID, or
+  /// 0 if it inserted no row.
+  Future<int> transactionExecuteInsert(
+    String databaseName,
+    String transactionId,
+    String sql,
+    List<Object?>? arguments,
+  ) {
+    throw UnimplementedError(
+      'transactionExecuteInsert() has not been implemented.',
+    );
+  }
+
   /// Queries inside an interactive transaction.
   Future<QueryResult> transactionQuery(
     String databaseName,
@@ -195,6 +208,15 @@ abstract class SharedSqlitePlatform extends PlatformInterface {
     throw UnimplementedError('executeBatch() has not been implemented.');
   }
 
+  /// Executes a serialized batch inside an interactive transaction.
+  Future<List<Object?>> transactionBatch(
+    String databaseName,
+    String transactionId,
+    List<Map<String, Object?>> operations,
+  ) {
+    throw UnimplementedError('transactionBatch() has not been implemented.');
+  }
+
   /// Encrypts [values] of the open database [databaseName] for storage.
   ///
   /// Each value is an [int], [double], [String] or [Uint8List].
@@ -241,6 +263,12 @@ abstract class SharedSqlitePlatform extends PlatformInterface {
     bool overwrite = false,
   }) {
     throw UnimplementedError('importDatabase() has not been implemented.');
+  }
+
+  /// Returns a consistent copy of the open database [databaseName] as the bytes
+  /// of its file.
+  Future<Uint8List> exportDatabase(String databaseName) {
+    throw UnimplementedError('exportDatabase() has not been implemented.');
   }
 
   /// Deletes the database file.

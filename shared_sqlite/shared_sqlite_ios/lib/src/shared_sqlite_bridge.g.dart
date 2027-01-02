@@ -277,21 +277,24 @@ extension type SharedSqliteBridge._(objc.ObjCObject object$)
 }
 
 extension SharedSqliteBridge$Methods on SharedSqliteBridge {
-  /// batchWithId:name:operations:
+  /// batchWithId:name:operations:transactionId:
   void batchWithId(
     int id, {
     required objc.NSString name,
     required objc.NSData operations,
+    objc.NSString? transactionId,
   }) {
     final _$$ref = object$.ref;
     final _$$ref$1 = name.ref;
     final _$$ref$2 = operations.ref;
-    _objc_msgSend_uf2ljv(
+    final _$$ref$3 = transactionId?.ref;
+    _objc_msgSend_1crfcoh(
       _$$ref.pointer,
-      _sel_batchWithId_name_operations_,
+      _sel_batchWithId_name_operations_transactionId_,
       id,
       _$$ref$1.pointer,
       _$$ref$2.pointer,
+      _$$ref$3?.pointer ?? ffi.nullptr,
     );
   }
 
@@ -495,6 +498,18 @@ extension SharedSqliteBridge$Methods on SharedSqliteBridge {
       _$$ref$2.pointer,
       _$$ref$3?.pointer ?? ffi.nullptr,
       _$$ref$4?.pointer ?? ffi.nullptr,
+    );
+  }
+
+  /// exportDatabaseWithId:name:
+  void exportDatabaseWithId(int id, {required objc.NSString name}) {
+    final _$$ref = object$.ref;
+    final _$$ref$1 = name.ref;
+    _objc_msgSend_mpxix1(
+      _$$ref.pointer,
+      _sel_exportDatabaseWithId_name_,
+      id,
+      _$$ref$1.pointer,
     );
   }
 
@@ -1081,8 +1096,8 @@ late final _sel_alloc = objc.registerName("alloc");
 late final _sel_allocWithZone_ = objc.registerName("allocWithZone:");
 late final _sel_arg0 = objc.registerName("arg0");
 late final _sel_arg1 = objc.registerName("arg1");
-late final _sel_batchWithId_name_operations_ = objc.registerName(
-  "batchWithId:name:operations:",
+late final _sel_batchWithId_name_operations_transactionId_ = objc.registerName(
+  "batchWithId:name:operations:transactionId:",
 );
 late final _sel_beginTransactionWithId_name_transactionId_ = objc.registerName(
   "beginTransactionWithId:name:transactionId:",
@@ -1110,6 +1125,9 @@ late final _sel_executeInsertWithId_name_sql_arguments_transactionId_ = objc
     .registerName("executeInsertWithId:name:sql:arguments:transactionId:");
 late final _sel_executeWithId_name_sql_arguments_transactionId_ = objc
     .registerName("executeWithId:name:sql:arguments:transactionId:");
+late final _sel_exportDatabaseWithId_name_ = objc.registerName(
+  "exportDatabaseWithId:name:",
+);
 late final _sel_getDatabasePathWithId_name_directory_iosAppGroup_ = objc
     .registerName("getDatabasePathWithId:name:directory:iosAppGroup:");
 late final _sel_importDatabaseWithId_name_bytes_directory_iosAppGroup_overwrite_ =

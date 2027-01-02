@@ -605,6 +605,41 @@ open class SharedSqliteManager {
     }
 
     /**
+     * Returns a consistent copy of an open database as the bytes of its file.
+     *
+     * The write-ahead log is moved into the file first, and other writers wait
+     * while the file is read.
+     */
+    open fun exportDatabase(name: String): ByteArray {
+        requireTransactionAccess(name, null)
+        val db = getDatabase(name)
+        val log = File("${db.path}-wal")
+        if (db.isReadOnly) {
+            check(log.length() == 0L) {
+                "Open database '$name' for writing to export it: its write-ahead log is in use"
+            }
+            return File(db.path).readBytes()
+        }
+        repeat(10) {
+            val isBusy = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                cursor.moveToFirst() && cursor.getInt(0) != 0
+            }
+            if (!isBusy) {
+                db.beginTransactionNonExclusive()
+                try {
+                    // Another writer may have been faster than this transaction.
+                    if (log.length() == 0L) return File(db.path).readBytes()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+        }
+        throw SQLiteDatabaseLockedException(
+            "Another connection is using the write-ahead log of $name (code 5 SQLITE_BUSY)"
+        )
+    }
+
+    /**
      * Closes a database.
      */
     open fun closeDatabase(name: String) {
@@ -717,7 +752,10 @@ open class SharedSqliteManager {
         }
     }
 
-    /** Executes a raw INSERT and returns its SQLite row ID. */
+    /**
+     * Executes a raw INSERT and returns its SQLite row ID, or 0 if it inserted
+     * no row, as with `INSERT OR IGNORE`.
+     */
     open fun executeInsert(
         name: String,
         sql: String,
@@ -729,12 +767,12 @@ open class SharedSqliteManager {
         val statement = getDatabase(name).compileStatement(sql)
         val rowId = try {
             bindArguments(statement, arguments.orEmpty())
-            statement.executeInsert().also {
-                check(it >= 0) { "INSERT did not return a row ID" }
-            }
+            statement.executeInsert()
         } finally {
             statement.close()
         }
+        // Android's answer if no row was changed.
+        if (rowId == -1L) return 0
         recordChange(name, null)
         return rowId
     }
@@ -955,59 +993,78 @@ open class SharedSqliteManager {
         }
     }
 
-    open fun batch(name: String, operations: List<Map<String, Any?>>): List<Any?> {
-        val transactionId = "batch-${System.nanoTime()}"
-        beginTransaction(name, transactionId)
+    /** Runs [operations] in the given transaction, or in one of their own. */
+    open fun batch(
+        name: String,
+        operations: List<Map<String, Any?>>,
+        transactionId: String? = null,
+    ): List<Any?> {
+        if (transactionId != null) return runBatch(name, operations, transactionId)
+        val ownTransactionId = "batch-${System.nanoTime()}"
+        beginTransaction(name, ownTransactionId)
         return try {
-            val results = operations.map { operation ->
-                when (val type = operation["type"] as? String) {
-                    "execute" -> execute(
-                        name,
-                        operation["sql"] as String,
-                        operation["arguments"] as? List<Any?>,
-                        transactionId,
-                    )
-                    "query" -> query(
-                        name,
-                        operation["sql"] as String,
-                        operation["arguments"] as? List<Any?>,
-                        transactionId,
-                    )
-                    "insert" -> insert(
-                        name,
-                        operation["table"] as String,
-                        operation["values"] as Map<String, Any?>,
-                        transactionId,
-                    )
-                    "update" -> update(
-                        name,
-                        operation["table"] as String,
-                        operation["values"] as Map<String, Any?>,
-                        operation["where"] as? String,
-                        operation["whereArgs"] as? List<Any?>,
-                        transactionId,
-                    )
-                    "delete" -> delete(
-                        name,
-                        operation["table"] as String,
-                        operation["where"] as? String,
-                        operation["whereArgs"] as? List<Any?>,
-                        transactionId,
-                    )
-                    else -> throw IllegalArgumentException("Unknown batch operation: $type")
-                }
-            }
-            endTransaction(name, transactionId, commit = true)
+            val results = runBatch(name, operations, ownTransactionId)
+            endTransaction(name, ownTransactionId, commit = true)
             results
         } catch (error: Exception) {
-            if (activeTransactions[name] == transactionId) {
+            if (activeTransactions[name] == ownTransactionId) {
                 try {
-                    endTransaction(name, transactionId, commit = false)
+                    endTransaction(name, ownTransactionId, commit = false)
                 } catch (_: Exception) {
                     // Preserve the operation that caused the rollback.
                 }
             }
             throw error
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun runBatch(
+        name: String,
+        operations: List<Map<String, Any?>>,
+        transactionId: String,
+    ): List<Any?> = operations.map { operation ->
+        when (val type = operation["type"] as? String) {
+            "execute" -> execute(
+                name,
+                operation["sql"] as String,
+                operation["arguments"] as? List<Any?>,
+                transactionId,
+            )
+            "executeInsert" -> executeInsert(
+                name,
+                operation["sql"] as String,
+                operation["arguments"] as? List<Any?>,
+                transactionId,
+            )
+            "query" -> query(
+                name,
+                operation["sql"] as String,
+                operation["arguments"] as? List<Any?>,
+                transactionId,
+            )
+            "insert" -> insert(
+                name,
+                operation["table"] as String,
+                operation["values"] as Map<String, Any?>,
+                transactionId,
+            )
+            "update" -> update(
+                name,
+                operation["table"] as String,
+                operation["values"] as Map<String, Any?>,
+                operation["where"] as? String,
+                operation["whereArgs"] as? List<Any?>,
+                transactionId,
+            )
+            "delete" -> delete(
+                name,
+                operation["table"] as String,
+                operation["where"] as? String,
+                operation["whereArgs"] as? List<Any?>,
+                transactionId,
+            )
+            else -> throw IllegalArgumentException("Unknown batch operation: $type")
         }
     }
 

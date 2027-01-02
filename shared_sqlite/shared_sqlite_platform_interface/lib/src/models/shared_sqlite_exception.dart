@@ -28,14 +28,21 @@ final class SharedSqliteException implements Exception {
   /// Whether this is any `SQLITE_CONSTRAINT` error.
   bool get isConstraintViolation => resultCode == 19;
 
-  /// Whether a UNIQUE constraint rejected the operation.
-  bool get isUniqueViolation => extendedResultCode == 2067;
+  /// Whether a UNIQUE or PRIMARY KEY constraint rejected the operation.
+  ///
+  /// Android reports both as UNIQUE; other platforms have separate codes for
+  /// primary keys and row IDs.
+  bool get isUniqueViolation =>
+      const {2067, 1555, 2579}.contains(extendedResultCode);
 
   /// Whether a NOT NULL constraint rejected the operation.
   bool get isNotNullViolation => extendedResultCode == 1299;
 
   /// Whether a FOREIGN KEY constraint rejected the operation.
   bool get isForeignKeyViolation => extendedResultCode == 787;
+
+  /// Whether another connection kept the database locked for too long.
+  bool get isBusy => resultCode == 5;
 
   /// Whether SQLite rejected invalid SQL syntax.
   bool get isSyntaxError => resultCode == 1;

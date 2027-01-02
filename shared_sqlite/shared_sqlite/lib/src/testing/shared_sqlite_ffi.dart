@@ -191,9 +191,26 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
     String sql,
     List<Object?>? arguments,
   ) async {
-    final database = _database(databaseName);
+    return _executeInsert(_database(databaseName), sql, arguments);
+  }
+
+  @override
+  Future<int> transactionExecuteInsert(
+    String databaseName,
+    String transactionId,
+    String sql,
+    List<Object?>? arguments,
+  ) async => _executeInsert(
+    _transactionDatabase(databaseName, transactionId),
+    sql,
+    arguments,
+  );
+
+  /// Returns the new row ID, or 0 if [sql] inserted no row.
+  int _executeInsert(Database database, String sql, List<Object?>? arguments) {
+    final before = _totalChanges(database);
     _executeSingle(database, sql, arguments ?? const []);
-    return database.lastInsertRowId;
+    return _totalChanges(database) == before ? 0 : database.lastInsertRowId;
   }
 
   @override
@@ -380,6 +397,16 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
   }
 
   @override
+  Future<List<Object?>> transactionBatch(
+    String databaseName,
+    String transactionId,
+    List<Map<String, Object?>> operations,
+  ) async {
+    final database = _transactionDatabase(databaseName, transactionId);
+    return [for (final operation in operations) _batch(database, operation)];
+  }
+
+  @override
   Future<String> getDatabasePath(
     String databaseName, {
     String? directory,
@@ -428,6 +455,41 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
       }
     }
     file.writeAsBytesSync(bytes, flush: true);
+  }
+
+  @override
+  Future<Uint8List> exportDatabase(String databaseName) async {
+    final database = _database(databaseName);
+    final config = _configs[databaseName]!;
+    final path = _path(databaseName, directory: config.directory);
+    final log = File('$path-wal');
+    bool isLogEmpty() => !log.existsSync() || log.lengthSync() == 0;
+    if (config.readOnly) {
+      if (isLogEmpty()) return File(path).readAsBytesSync();
+      throw StateError(
+        "Open database '$databaseName' for writing to export it: its "
+        'write-ahead log is in use.',
+      );
+    }
+    const checkpoint = 'PRAGMA wal_checkpoint(TRUNCATE)';
+    for (var attempt = 0; attempt < 10; attempt++) {
+      // SQLite reports a log that is in use in the first column.
+      final result = _selectSingle(database, checkpoint);
+      if (result.isNotEmpty && result.first.columnAt(0) != 0) continue;
+      _executeSingle(database, 'BEGIN IMMEDIATE');
+      try {
+        // Another process may have written before this transaction.
+        if (isLogEmpty()) return File(path).readAsBytesSync();
+      } finally {
+        _executeSingle(database, 'ROLLBACK');
+      }
+    }
+    throw const SharedSqliteException(
+      resultCode: 5,
+      extendedResultCode: 5,
+      message: 'Another connection is using the write-ahead log',
+      sql: checkpoint,
+    );
   }
 
   @override
@@ -540,6 +602,12 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
           (operation['arguments'] as List?)?.cast<Object?>() ?? const [],
         );
         return _totalChanges(database) - before;
+      case 'executeInsert':
+        return _executeInsert(
+          database,
+          operation['sql'] as String,
+          (operation['arguments'] as List?)?.cast<Object?>(),
+        );
       case 'query':
         final result = _selectSingle(
           database,

@@ -178,12 +178,17 @@ class SharedSqliteIOS extends NativeBridgePlatform {
   );
 
   @override
-  void sendBatch(int id, String name, Uint8List operations) =>
-      _bridge.batchWithId(
-        id,
-        name: name.toNSString(),
-        operations: operations.toNSData(),
-      );
+  void sendBatch(
+    int id,
+    String name,
+    Uint8List operations,
+    String? transactionId,
+  ) => _bridge.batchWithId(
+    id,
+    name: name.toNSString(),
+    operations: operations.toNSData(),
+    transactionId: transactionId?.toNSString(),
+  );
 
   @override
   void sendEncryptValues(int id, String name, Uint8List values) =>
@@ -243,6 +248,10 @@ class SharedSqliteIOS extends NativeBridgePlatform {
     iosAppGroup: iosAppGroup?.toNSString(),
     overwrite: overwrite,
   );
+
+  @override
+  void sendExportDatabase(int id, String name) =>
+      _bridge.exportDatabaseWithId(id, name: name.toNSString());
 
   @override
   void sendDeleteDatabase(

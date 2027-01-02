@@ -1,6 +1,8 @@
 ## 0.4.0
 
 - Add `UnreadableValueException` for encrypted values that can't be decrypted.
+- Add `transactionExecuteInsert`, `transactionBatch` and `exportDatabase`.
+- Count duplicate primary keys as `isUniqueViolation`, and add `isBusy`.
 
 ## 0.3.0
 
