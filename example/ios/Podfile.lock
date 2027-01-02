@@ -2,10 +2,10 @@ PODS:
   - Flutter (1.0.0)
   - integration_test (0.0.1):
     - Flutter
-  - shared_sqlite_http_sync (0.3.0):
+  - shared_sqlite_http_sync (0.4.0):
     - Flutter
     - shared_sqlite_ios
-  - shared_sqlite_ios (0.3.0):
+  - shared_sqlite_ios (0.4.0):
     - Flutter
 
 DEPENDENCIES:
