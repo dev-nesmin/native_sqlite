@@ -112,6 +112,11 @@ class OrderQueryBuilder {
     return this;
   }
 
+  /// Filter where id is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder idIn(Iterable<int> values) => _addIn('"id"', values);
+
   /// Filter where id is null.
   OrderQueryBuilder idIsNull() {
     _whereConditions.add('"id" IS NULL');
@@ -153,6 +158,12 @@ class OrderQueryBuilder {
     return this;
   }
 
+  /// Filter where userId is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder userIdIn(Iterable<int> values) =>
+      _addIn('"user_id"', values);
+
   /// Filter where productId equals [value].
   OrderQueryBuilder productIdEqualTo(int value) {
     _whereConditions.add('"product_id" = ?');
@@ -181,6 +192,12 @@ class OrderQueryBuilder {
     _whereArgs.add(max);
     return this;
   }
+
+  /// Filter where productId is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder productIdIn(Iterable<int> values) =>
+      _addIn('"product_id"', values);
 
   /// Filter where quantity equals [value].
   OrderQueryBuilder quantityEqualTo(int value) {
@@ -211,6 +228,12 @@ class OrderQueryBuilder {
     return this;
   }
 
+  /// Filter where quantity is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder quantityIn(Iterable<int> values) =>
+      _addIn('"quantity"', values);
+
   /// Filter where totalPrice equals [value].
   OrderQueryBuilder totalPriceEqualTo(double value) {
     _whereConditions.add('"total_price" = ?');
@@ -240,12 +263,24 @@ class OrderQueryBuilder {
     return this;
   }
 
+  /// Filter where totalPrice is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder totalPriceIn(Iterable<double> values) =>
+      _addIn('"total_price"', values);
+
   /// Filter where status equals [value].
   OrderQueryBuilder statusEqualTo(OrderStatus value) {
     _whereConditions.add('"status" = ?');
     _whereArgs.add(value.name);
     return this;
   }
+
+  /// Filter where status is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder statusIn(Iterable<OrderStatus> values) =>
+      _addIn('"status"', values.map((value) => value.name));
 
   /// Filter where notes equals [value].
   OrderQueryBuilder notesEqualTo(String? value) {
@@ -278,6 +313,12 @@ class OrderQueryBuilder {
     _whereArgs.add('%${_escapeLike(value)}');
     return this;
   }
+
+  /// Filter where notes is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder notesIn(Iterable<String> values) =>
+      _addIn('"notes"', values);
 
   /// Filter where notes is null.
   OrderQueryBuilder notesIsNull() {
@@ -320,6 +361,14 @@ class OrderQueryBuilder {
     return this;
   }
 
+  /// Filter where createdAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder createdAtIn(Iterable<DateTime> values) => _addIn(
+    '"created_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
   /// Filter where updatedAt equals [value].
   OrderQueryBuilder updatedAtEqualTo(DateTime? value) {
     if (value == null) {
@@ -352,6 +401,14 @@ class OrderQueryBuilder {
     _whereArgs.add(end.millisecondsSinceEpoch);
     return this;
   }
+
+  /// Filter where updatedAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder updatedAtIn(Iterable<DateTime> values) => _addIn(
+    '"updated_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
 
   /// Filter where updatedAt is null.
   OrderQueryBuilder updatedAtIsNull() {
@@ -398,6 +455,14 @@ class OrderQueryBuilder {
     return this;
   }
 
+  /// Filter where deliveredAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  OrderQueryBuilder deliveredAtIn(Iterable<DateTime> values) => _addIn(
+    '"delivered_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
   /// Filter where deliveredAt is null.
   OrderQueryBuilder deliveredAtIsNull() {
     _whereConditions.add('"delivered_at" IS NULL');
@@ -407,6 +472,55 @@ class OrderQueryBuilder {
   /// Filter where deliveredAt is not null.
   OrderQueryBuilder deliveredAtIsNotNull() {
     _whereConditions.add('"delivered_at" IS NOT NULL');
+    return this;
+  }
+
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.idEqualTo(first),
+  ///   (q) => q.idEqualTo(second),
+  /// ]);
+  /// ```
+  OrderQueryBuilder anyOf(
+    List<void Function(OrderQueryBuilder q)> alternatives,
+  ) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = OrderQueryBuilder(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  OrderQueryBuilder _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '$column IN (${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
     return this;
   }
 
@@ -1042,6 +1156,20 @@ class OrderRepository {
       },
       where: '"id" = ?',
       whereArgs: [entity.id],
+    );
+  }
+
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [OrderSchema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.
+  Future<int> updatePartial(int id, Map<String, Object?> updates) async {
+    return database.update(
+      'orders',
+      updates,
+      where: '"id" = ?',
+      whereArgs: [id],
     );
   }
 

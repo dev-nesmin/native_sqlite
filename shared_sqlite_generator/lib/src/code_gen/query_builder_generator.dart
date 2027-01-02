@@ -35,6 +35,57 @@ class QueryBuilderGenerator {
       _generateFilterMethods(buffer, column, queryClassName);
     }
 
+    buffer.writeln('''
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.${table.primaryKey!.dartName}EqualTo(first),
+  ///   (q) => q.${table.primaryKey!.dartName}EqualTo(second),
+  /// ]);
+  /// ```
+  $queryClassName anyOf(
+    List<void Function($queryClassName q)> alternatives,
+  ) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = $queryClassName(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(\${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(\${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  $queryClassName _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '\$column IN (\${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+''');
+
     // Generate sort methods for each column
     for (final column in table.columns) {
       if (column.isEncrypted) continue;
@@ -124,6 +175,10 @@ class QueryBuilderGenerator {
       );
     }
 
+    if (!column.isEncrypted) {
+      _generateInFilter(buffer, column, sqlName, queryClassName);
+    }
+
     // Add isNull/isNotNull for nullable fields
     if (column.isNullable) {
       buffer.writeln('  /// Filter where $fieldName is null.');
@@ -139,6 +194,40 @@ class QueryBuilderGenerator {
       buffer.writeln('  }');
       buffer.writeln();
     }
+  }
+
+  void _generateInFilter(
+    StringBuffer buffer,
+    ColumnInfo column,
+    String sqlName,
+    String queryClassName,
+  ) {
+    final dartType = column.dartType;
+    final String values;
+    if (TypeUtils.isString(dartType) ||
+        TypeUtils.isInt(dartType) ||
+        TypeUtils.isDouble(dartType) ||
+        TypeUtils.isNum(dartType)) {
+      values = 'values';
+    } else if (TypeUtils.isDateTime(dartType)) {
+      values = 'values.map((value) => value.millisecondsSinceEpoch)';
+    } else if (TypeUtils.isDuration(dartType)) {
+      values = 'values.map((value) => value.inMilliseconds)';
+    } else if (TypeUtils.isEnum(dartType)) {
+      final stored = column.enumType == 'name' ? 'name' : 'index';
+      values = 'values.map((value) => value.$stored)';
+    } else {
+      return;
+    }
+    final field = column.dartName;
+    final type = TypeUtils.getBaseTypeName(dartType);
+    buffer.writeln('''
+  /// Filter where $field is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  $queryClassName ${field}In(Iterable<$type> values) =>
+      _addIn('$sqlName', $values);
+''');
   }
 
   void _generateStringFilters(

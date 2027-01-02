@@ -1,3 +1,7 @@
+## 0.4.0
+
+- Update to shared_sqlite 0.4.0.
+
 ## 0.3.0
 
 - Encrypted fields are not supported on the web and throw an `UnsupportedError`.

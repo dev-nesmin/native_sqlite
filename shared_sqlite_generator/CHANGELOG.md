@@ -1,3 +1,12 @@
+## 0.4.0
+
+- Update to shared_sqlite 0.4.0.
+- Dart repositories have `updatePartial`, which updates only some columns.
+- Query builders have an `In` filter for each text, number, date, duration and enum field, and `anyOf` for filters of which one has to match.
+- Kotlin and Swift helpers have `upsert`.
+- Regenerate your code after updating.
+- Correct the setup commands in the README.
+
 ## 0.3.0
 
 - Generate Dart, Kotlin and Swift code for encrypted tables and fields.

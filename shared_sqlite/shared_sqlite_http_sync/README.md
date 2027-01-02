@@ -23,8 +23,8 @@ the plugin makes the API calls.
 
 ```yaml
 dependencies:
-  shared_sqlite: ^0.3.0
-  shared_sqlite_http_sync: ^0.3.0
+  shared_sqlite: ^0.4.0
+  shared_sqlite_http_sync: ^0.4.0
 ```
 
 ```dart
@@ -162,7 +162,9 @@ After a 401, the plugin posts `{"refresh_token": "..."}` to `refreshUrl` and
 retries with the new `access_token`. `sync.tokens()` returns the tokens in use.
 For other schemes, use `headers`.
 
-When a user signs out, call `sync.reset()` and clear your tables.
+When a user signs out, call `sync.reset()` and clear your tables. If this run of
+the app didn't call `HttpSync.start`, use `HttpSync.resetDatabase(db)`.
+`HttpSync.stopDatabase(db)` only stops, like `sync.stop()`.
 
 ### One-way tables
 

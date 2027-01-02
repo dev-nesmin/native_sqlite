@@ -329,8 +329,9 @@ sealed class SharedSqliteExecutor {
   /// );
   /// ```
   ///
-  /// Throws if a value can't be decrypted, such as after restoring a backup
-  /// of another device, and an [UnsupportedError] except on Android and iOS.
+  /// Throws an [UnreadableValueException] if a value can't be decrypted, such
+  /// as after restoring a backup of another device, and an [UnsupportedError]
+  /// except on Android and iOS.
   Future<List<Map<String, Object?>>> decryptRows(
     List<Map<String, Object?>> rows,
     Set<String> columns,
@@ -631,6 +632,31 @@ final class SharedSqliteDatabase implements SharedSqliteExecutor {
       }
     });
   }
+
+  /// Rewrites the database file without the space and remains of deleted and
+  /// overwritten rows, and empties the write-ahead log.
+  ///
+  /// Use it after deleting much data, or to remove old plain text from the
+  /// file once you moved it into encrypted fields. It takes time and up to
+  /// twice the size of the database in free space, so don't run it routinely.
+  ///
+  /// Throws a [SharedSqliteException] with result code 5 (`SQLITE_BUSY`) if
+  /// another connection keeps using the file. Old data may then still be in the
+  /// log; call it again later.
+  Future<void> vacuum() => _run(() async {
+    await _platform.execute(name, 'VACUUM', null);
+    const checkpoint = 'PRAGMA wal_checkpoint(TRUNCATE)';
+    final result = await _platform.query(name, checkpoint, null);
+    // SQLite reports a log that is in use in the first column, not as an error.
+    if (result.rows.firstOrNull?.first case final num busy when busy != 0) {
+      throw const SharedSqliteException(
+        resultCode: 5,
+        extendedResultCode: 5,
+        message: 'Another connection is using the write-ahead log',
+        sql: checkpoint,
+      );
+    }
+  });
 
   /// Creates a batch whose operations are sent in one platform call.
   SharedSqliteBatch batch() {

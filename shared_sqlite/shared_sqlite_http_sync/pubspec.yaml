@@ -1,6 +1,6 @@
 name: shared_sqlite_http_sync
 description: "Keeps shared_sqlite tables in sync with your REST API, in both directions and in the background, using your existing endpoints."
-version: 0.3.0
+version: 0.4.0
 homepage: https://nesmin.dev
 repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite_http_sync
 issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
@@ -45,9 +45,9 @@ dependencies:
   jni: ^1.3.0
   native_toolchain_c: ^0.19.7
   objective_c: ^9.6.4
-  shared_sqlite: ^0.3.0
-  shared_sqlite_android: ^0.3.0
-  shared_sqlite_ios: ^0.3.0
+  shared_sqlite: ^0.4.0
+  shared_sqlite_android: ^0.4.0
+  shared_sqlite_ios: ^0.4.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0

@@ -1,3 +1,7 @@
+## 0.4.0
+
+- Report encrypted values that can't be decrypted as `UnreadableValueException` in Dart.
+
 ## 0.3.0
 
 - Add `SharedSqliteCipher`, which encrypts field values with a key protected by the Android Keystore.

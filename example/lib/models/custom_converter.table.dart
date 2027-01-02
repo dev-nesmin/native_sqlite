@@ -96,6 +96,11 @@ class StyledItemQueryBuilder {
     return this;
   }
 
+  /// Filter where id is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  StyledItemQueryBuilder idIn(Iterable<int> values) => _addIn('"id"', values);
+
   /// Filter where id is null.
   StyledItemQueryBuilder idIsNull() {
     _whereConditions.add('"id" IS NULL');
@@ -136,6 +141,12 @@ class StyledItemQueryBuilder {
     return this;
   }
 
+  /// Filter where name is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  StyledItemQueryBuilder nameIn(Iterable<String> values) =>
+      _addIn('"name"', values);
+
   /// Filter where textColor is null.
   StyledItemQueryBuilder textColorIsNull() {
     _whereConditions.add('"text_color" IS NULL');
@@ -174,6 +185,63 @@ class StyledItemQueryBuilder {
     _whereConditions.add('"created_at" BETWEEN ? AND ?');
     _whereArgs.add(start.millisecondsSinceEpoch);
     _whereArgs.add(end.millisecondsSinceEpoch);
+    return this;
+  }
+
+  /// Filter where createdAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  StyledItemQueryBuilder createdAtIn(Iterable<DateTime> values) => _addIn(
+    '"created_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.idEqualTo(first),
+  ///   (q) => q.idEqualTo(second),
+  /// ]);
+  /// ```
+  StyledItemQueryBuilder anyOf(
+    List<void Function(StyledItemQueryBuilder q)> alternatives,
+  ) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = StyledItemQueryBuilder(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  StyledItemQueryBuilder _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '$column IN (${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
     return this;
   }
 
@@ -631,6 +699,20 @@ class StyledItemRepository {
       },
       where: '"id" = ?',
       whereArgs: [entity.id],
+    );
+  }
+
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [StyledItemSchema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.
+  Future<int> updatePartial(int id, Map<String, Object?> updates) async {
+    return database.update(
+      'styled_items',
+      updates,
+      where: '"id" = ?',
+      whereArgs: [id],
     );
   }
 

@@ -156,6 +156,32 @@ public class ProfileHelper {
     }
 
     /**
+     * Insert an entity, or update the row that has its ID.
+     * A conflict with another unique column is still an error.
+     * - Parameter entity: The entity to store
+     * - Returns: The ID
+     * - Throws: Database errors
+     */
+    public func upsert(_ entity: Profile) throws -> Int64 {
+        guard let id = entity.id else { return try insert(entity) }
+        return try manager.transaction(name: databaseName) { transaction in
+            let updated = try update(entity) { values, id in
+                try transaction.update(
+                    table: ProfileSchema.tableName,
+                    values: values,
+                    whereClause: "\(ProfileSchema.id) = ?",
+                    whereArgs: [id]
+                )
+            }
+            if updated > 0 { return id }
+            _ = try insert(entity) { values in
+                try transaction.insert(table: ProfileSchema.tableName, values: values)
+            }
+            return id
+        }
+    }
+
+    /**
      * Update specific fields of an entity.
      * - Parameters:
      *   - id: The primary key value

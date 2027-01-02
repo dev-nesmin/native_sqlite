@@ -1,3 +1,8 @@
+## 0.4.0
+
+- **Breaking:** reading an encrypted value that can't be decrypted throws an `UnreadableValueException` instead of a `PlatformException`, so you can tell it from temporary failures.
+- Add `SharedSqliteDatabase.vacuum()`, which shrinks the file and removes the remains of deleted and overwritten rows.
+
 ## 0.3.0
 
 - Encrypted tables and fields on Android and iOS, with `@DbTable(encrypted: true)` and `@Encrypted()`. Encryption can't be turned on or off for an existing table or field. See the README for the limits.

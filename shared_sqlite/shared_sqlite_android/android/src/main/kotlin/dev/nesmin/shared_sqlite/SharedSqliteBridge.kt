@@ -194,6 +194,8 @@ class SharedSqliteBridge(private val handler: SharedSqliteReplyHandler) {
             } catch (error: SQLiteException) {
                 val code = extendedCode(error)
                 encode(listOf(false, error.message, code and 0xff, code, sql()))
+            } catch (error: UnreadableValueException) {
+                encode(listOf(false, error.message, UNREADABLE_VALUE, null, null))
             } catch (error: Exception) {
                 encode(listOf(false, error.message ?: error.javaClass.simpleName, null, null, null))
             } finally {
@@ -204,6 +206,9 @@ class SharedSqliteBridge(private val handler: SharedSqliteReplyHandler) {
     }
 
     private companion object {
+        /** Dart's `UnreadableValueException.nativeCode`. */
+        private const val UNREADABLE_VALUE = -2
+
         private val reportedCodePattern = Regex("(?:code|error code)\\s+(\\d+)")
 
         fun encode(value: Any?): ByteArray {

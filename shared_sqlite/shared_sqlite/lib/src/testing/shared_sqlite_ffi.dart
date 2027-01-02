@@ -76,7 +76,7 @@ class SharedSqliteFfi extends SharedSqlitePlatform {
           const StandardMessageCodec().decodeMessage(
             ByteData.sublistView(Uint8List.fromList(bytes.sublist(1))),
           ),
-        _ => throw StateError(
+        _ => throw const UnreadableValueException(
           'An encrypted column contains a value that is not encrypted. Write '
           'it with the generated code or encrypt it first.',
         ),

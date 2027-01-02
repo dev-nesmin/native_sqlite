@@ -436,6 +436,72 @@ enum GeneratedValue {
     buffer.writeln('    }');
     buffer.writeln();
 
+    // Upsert method
+    final schemaName = '${model.className}Schema';
+    final pkName = _swiftIdentifier(primaryKey.dartName);
+    final pkConstant =
+        '$schemaName.${_swiftIdentifier(NamingConventions.toCamelCase(primaryKey.dartName))}';
+    buffer.writeln(
+      '''
+    /**
+     * Insert an entity, or update the row that has its ID.
+     * A conflict with another unique column is still an error.
+     * - Parameter entity: The entity to store
+     * - Returns: The ID
+     * - Throws: Database errors
+     */
+    public func upsert(_ entity: ${model.className}) throws -> $pkSwiftType {''',
+    );
+    if (!pkColumn.nullable) {
+      buffer.writeln('        let id = entity.$pkName');
+    } else if (primaryKey.useLocalUuid || primaryKey.autoIncrement) {
+      buffer.writeln(
+        '        guard let id = entity.$pkName else { return try insert(entity) }',
+      );
+    } else {
+      buffer.writeln('''
+        guard let id = entity.$pkName else {
+            throw NSError(domain: "SharedSqlite", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "$pkName is nil"])
+        }''');
+    }
+    buffer.writeln(
+      '        return try manager.transaction(name: databaseName) { transaction in',
+    );
+    if (columns.any((c) => !c.column.primaryKey)) {
+      buffer.writeln('''
+            let updated = try update(entity) { values, id in
+                try transaction.update(
+                    table: $schemaName.tableName,
+                    values: values,
+                    whereClause: "\\($pkConstant) = ?",
+                    whereArgs: [id]
+                )
+            }
+            if updated > 0 { return id }''');
+    } else {
+      buffer.writeln(
+        '''
+            let existing = try transaction.query(
+                sql: "SELECT 1 FROM \\(SharedSqliteManager.quoteIdentifier($schemaName.tableName)) WHERE \\(SharedSqliteManager.quoteIdentifier($pkConstant)) = ?",
+                arguments: [id]
+            )
+            if let rows = existing["rows"] as? [[Any?]], !rows.isEmpty { return id }''',
+      );
+    }
+    // insert() leaves a key that can't be nil to SQLite.
+    final insertValues = primaryKey.autoIncrement && !pkColumn.nullable
+        ? 'values.merging([$pkConstant: id]) { \$1 }'
+        : 'values';
+    buffer.writeln('''
+            _ = try insert(entity) { values in
+                try transaction.insert(table: $schemaName.tableName, values: $insertValues)
+            }
+            return id
+        }
+    }
+''');
+
     // UpdatePartial method
     buffer.writeln('    /**');
     buffer.writeln('     * Update specific fields of an entity.');

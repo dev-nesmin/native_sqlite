@@ -205,7 +205,7 @@ void main() {
         'SharedSqliteManager.Instance.transaction(databaseName)'.allMatches(
           code,
         ),
-        hasLength(3),
+        hasLength(4),
       );
     });
 

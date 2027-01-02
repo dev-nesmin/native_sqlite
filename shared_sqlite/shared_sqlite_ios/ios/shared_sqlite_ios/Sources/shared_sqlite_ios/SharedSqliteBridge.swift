@@ -239,6 +239,10 @@ public final class SharedSqliteBridge: NSObject {
     }
 
     private static func errorReply(_ error: NSError, sql: String?) -> [Any] {
+        if error.domain == "SharedSqlite", error.code == SharedSqliteCipher.unreadableValue {
+            // Dart's `UnreadableValueException.nativeCode`.
+            return [false, error.localizedDescription, error.code, NSNull(), NSNull()]
+        }
         guard error.domain == "SharedSqlite", error.code > 0 else {
             return [false, error.localizedDescription, NSNull(), NSNull(), NSNull()]
         }

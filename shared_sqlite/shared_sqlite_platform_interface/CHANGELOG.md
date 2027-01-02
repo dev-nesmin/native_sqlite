@@ -1,3 +1,7 @@
+## 0.4.0
+
+- Add `UnreadableValueException` for encrypted values that can't be decrypted.
+
 ## 0.3.0
 
 - Add `encryptValues` and `decryptValues`.

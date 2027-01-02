@@ -30,7 +30,7 @@ Marks a class as a database table. Every class that should be persisted must hav
 ```dart
 @DbTable(
   name: 'orders',           // optional — defaults to class name in snake_case
-  database: 'shop_db',      // optional — defaults to build.yaml default_database
+  database: 'shop_db',      // optional — only recorded in the schema metadata
   indexes: [                // optional — each inner list is one index
     ['user_id', 'status'],  // composite index on two columns
     ['created_at'],         // single-column index
@@ -46,7 +46,7 @@ class Order { ... }
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `name` | `String?` | Class name → snake_case | SQL table name |
-| `database` | `String?` | `build.yaml` `default_database` | Logical database name, without a file extension |
+| `database` | `String?` | `default_app` | Logical name recorded in the schema metadata, without a file extension. The name that is opened comes from `database_name` in `shared_sqlite_config.yaml` |
 | `indexes` | `List<List<String>>?` | `null` | Non-unique indexes using Dart field or SQL column names |
 | `auto` | `bool` | `true` | When `true` the generator includes this table in `DatabaseManager` |
 | `encrypted` | `bool` | `false` | Stores every field encrypted, except keys and fields with `@Encrypted(false)`. **Can't be changed once the table exists.** |

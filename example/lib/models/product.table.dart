@@ -110,6 +110,11 @@ class ProductQueryBuilder {
     return this;
   }
 
+  /// Filter where id is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder idIn(Iterable<int> values) => _addIn('"id"', values);
+
   /// Filter where id is null.
   ProductQueryBuilder idIsNull() {
     _whereConditions.add('"id" IS NULL');
@@ -150,6 +155,12 @@ class ProductQueryBuilder {
     return this;
   }
 
+  /// Filter where name is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder nameIn(Iterable<String> values) =>
+      _addIn('"name"', values);
+
   /// Filter where description equals [value].
   ProductQueryBuilder descriptionEqualTo(String? value) {
     if (value == null) {
@@ -181,6 +192,12 @@ class ProductQueryBuilder {
     _whereArgs.add('%${_escapeLike(value)}');
     return this;
   }
+
+  /// Filter where description is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder descriptionIn(Iterable<String> values) =>
+      _addIn('"description"', values);
 
   /// Filter where description is null.
   ProductQueryBuilder descriptionIsNull() {
@@ -223,6 +240,12 @@ class ProductQueryBuilder {
     return this;
   }
 
+  /// Filter where price is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder priceIn(Iterable<double> values) =>
+      _addIn('"price"', values);
+
   /// Filter where stock equals [value].
   ProductQueryBuilder stockEqualTo(int value) {
     _whereConditions.add('"stock" = ?');
@@ -251,6 +274,12 @@ class ProductQueryBuilder {
     _whereArgs.add(max);
     return this;
   }
+
+  /// Filter where stock is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder stockIn(Iterable<int> values) =>
+      _addIn('"stock"', values);
 
   /// Filter where isAvailable is true.
   ProductQueryBuilder isAvailableIsTrue() {
@@ -295,6 +324,12 @@ class ProductQueryBuilder {
     return this;
   }
 
+  /// Filter where categoryId is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder categoryIdIn(Iterable<int> values) =>
+      _addIn('"category_id"', values);
+
   /// Filter where imageUrl equals [value].
   ProductQueryBuilder imageUrlEqualTo(String? value) {
     if (value == null) {
@@ -326,6 +361,12 @@ class ProductQueryBuilder {
     _whereArgs.add('%${_escapeLike(value)}');
     return this;
   }
+
+  /// Filter where imageUrl is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder imageUrlIn(Iterable<String> values) =>
+      _addIn('"image_url"', values);
 
   /// Filter where imageUrl is null.
   ProductQueryBuilder imageUrlIsNull() {
@@ -368,6 +409,14 @@ class ProductQueryBuilder {
     return this;
   }
 
+  /// Filter where createdAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder createdAtIn(Iterable<DateTime> values) => _addIn(
+    '"created_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
   /// Filter where updatedAt equals [value].
   ProductQueryBuilder updatedAtEqualTo(DateTime? value) {
     if (value == null) {
@@ -401,6 +450,14 @@ class ProductQueryBuilder {
     return this;
   }
 
+  /// Filter where updatedAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  ProductQueryBuilder updatedAtIn(Iterable<DateTime> values) => _addIn(
+    '"updated_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
   /// Filter where updatedAt is null.
   ProductQueryBuilder updatedAtIsNull() {
     _whereConditions.add('"updated_at" IS NULL');
@@ -410,6 +467,55 @@ class ProductQueryBuilder {
   /// Filter where updatedAt is not null.
   ProductQueryBuilder updatedAtIsNotNull() {
     _whereConditions.add('"updated_at" IS NOT NULL');
+    return this;
+  }
+
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.idEqualTo(first),
+  ///   (q) => q.idEqualTo(second),
+  /// ]);
+  /// ```
+  ProductQueryBuilder anyOf(
+    List<void Function(ProductQueryBuilder q)> alternatives,
+  ) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = ProductQueryBuilder(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  ProductQueryBuilder _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '$column IN (${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
     return this;
   }
 
@@ -1029,6 +1135,20 @@ class ProductRepository {
       },
       where: '"id" = ?',
       whereArgs: [entity.id],
+    );
+  }
+
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [ProductSchema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.
+  Future<int> updatePartial(int id, Map<String, Object?> updates) async {
+    return database.update(
+      'products',
+      updates,
+      where: '"id" = ?',
+      whereArgs: [id],
     );
   }
 

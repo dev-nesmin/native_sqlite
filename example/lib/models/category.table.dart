@@ -87,6 +87,11 @@ class CategoryQueryBuilder {
     return this;
   }
 
+  /// Filter where id is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  CategoryQueryBuilder idIn(Iterable<int> values) => _addIn('"id"', values);
+
   /// Filter where id is null.
   CategoryQueryBuilder idIsNull() {
     _whereConditions.add('"id" IS NULL');
@@ -127,6 +132,12 @@ class CategoryQueryBuilder {
     return this;
   }
 
+  /// Filter where name is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  CategoryQueryBuilder nameIn(Iterable<String> values) =>
+      _addIn('"name"', values);
+
   /// Filter where description equals [value].
   CategoryQueryBuilder descriptionEqualTo(String? value) {
     if (value == null) {
@@ -158,6 +169,12 @@ class CategoryQueryBuilder {
     _whereArgs.add('%${_escapeLike(value)}');
     return this;
   }
+
+  /// Filter where description is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  CategoryQueryBuilder descriptionIn(Iterable<String> values) =>
+      _addIn('"description"', values);
 
   /// Filter where description is null.
   CategoryQueryBuilder descriptionIsNull() {
@@ -197,6 +214,63 @@ class CategoryQueryBuilder {
     _whereConditions.add('"created_at" BETWEEN ? AND ?');
     _whereArgs.add(start.millisecondsSinceEpoch);
     _whereArgs.add(end.millisecondsSinceEpoch);
+    return this;
+  }
+
+  /// Filter where createdAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  CategoryQueryBuilder createdAtIn(Iterable<DateTime> values) => _addIn(
+    '"created_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.idEqualTo(first),
+  ///   (q) => q.idEqualTo(second),
+  /// ]);
+  /// ```
+  CategoryQueryBuilder anyOf(
+    List<void Function(CategoryQueryBuilder q)> alternatives,
+  ) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = CategoryQueryBuilder(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  CategoryQueryBuilder _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '$column IN (${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
     return this;
   }
 
@@ -576,6 +650,20 @@ class CategoryRepository {
       },
       where: '"id" = ?',
       whereArgs: [entity.id],
+    );
+  }
+
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [CategorySchema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.
+  Future<int> updatePartial(int id, Map<String, Object?> updates) async {
+    return database.update(
+      'categories',
+      updates,
+      where: '"id" = ?',
+      whereArgs: [id],
     );
   }
 

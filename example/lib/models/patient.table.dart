@@ -115,6 +115,11 @@ class PatientQueryBuilder {
     return this;
   }
 
+  /// Filter where id is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  PatientQueryBuilder idIn(Iterable<int> values) => _addIn('"id"', values);
+
   /// Filter where id is null.
   PatientQueryBuilder idIsNull() {
     _whereConditions.add('"id" IS NULL');
@@ -155,6 +160,12 @@ class PatientQueryBuilder {
     return this;
   }
 
+  /// Filter where city is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  PatientQueryBuilder cityIn(Iterable<String> values) =>
+      _addIn('"city"', values);
+
   /// Filter where weight is null.
   PatientQueryBuilder weightIsNull() {
     _whereConditions.add('"weight" IS NULL');
@@ -164,6 +175,55 @@ class PatientQueryBuilder {
   /// Filter where weight is not null.
   PatientQueryBuilder weightIsNotNull() {
     _whereConditions.add('"weight" IS NOT NULL');
+    return this;
+  }
+
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.idEqualTo(first),
+  ///   (q) => q.idEqualTo(second),
+  /// ]);
+  /// ```
+  PatientQueryBuilder anyOf(
+    List<void Function(PatientQueryBuilder q)> alternatives,
+  ) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = PatientQueryBuilder(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  PatientQueryBuilder _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '$column IN (${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
     return this;
   }
 
@@ -497,6 +557,21 @@ class PatientRepository {
       }, PatientSchema.encryptedColumns),
       where: '"id" = ?',
       whereArgs: [entity.id],
+    );
+  }
+
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [PatientSchema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.
+  /// Encrypted columns are encrypted for you.
+  Future<int> updatePartial(int id, Map<String, Object?> updates) async {
+    return database.update(
+      'patients',
+      await database.encryptRow(updates, PatientSchema.encryptedColumns),
+      where: '"id" = ?',
+      whereArgs: [id],
     );
   }
 

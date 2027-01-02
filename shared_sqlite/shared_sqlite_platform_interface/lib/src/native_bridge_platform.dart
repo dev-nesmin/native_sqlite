@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'models/database_config.dart';
 import 'models/shared_sqlite_exception.dart';
+import 'models/unreadable_value_exception.dart';
 import 'models/query_result.dart';
 import 'shared_sqlite_platform_interface.dart';
 
@@ -473,6 +474,11 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
         reply;
     if (code == null) {
       return PlatformException(code: 'SHARED_SQLITE_ERROR', message: message);
+    }
+    if (code == UnreadableValueException.nativeCode) {
+      return UnreadableValueException(
+        message ?? 'An encrypted value cannot be decrypted.',
+      );
     }
     return SharedSqliteException(
       resultCode: code,

@@ -44,10 +44,10 @@ macOS is not supported.
 
 ```yaml
 dependencies:
-  shared_sqlite: ^0.3.0
+  shared_sqlite: ^0.4.0
 
 dev_dependencies:
-  shared_sqlite_generator: ^0.3.0
+  shared_sqlite_generator: ^0.4.0
   build_runner: ^2.17.2
 ```
 
@@ -373,6 +373,10 @@ try {
 }
 ```
 
+Reading an encrypted value that this device can't decrypt throws an
+`UnreadableValueException`. Trying again doesn't help, so delete the row and load
+it again. Catch only this type for that: other failures can be temporary.
+
 Mistakes in calling code throw Dart errors instead: `ArgumentError` or
 `RangeError` for invalid names, versions or locations, and `StateError` for
 closed handles, nested transactions or conflicting configurations.
@@ -403,6 +407,9 @@ final bundled = await SharedSqlite.openFromAsset(
   DatabaseConfig(name: 'catalog', readOnly: true, enableWAL: false),
   'assets/catalog.db',
 );
+
+// Shrink the file and remove the remains of deleted and overwritten rows.
+await db.vacuum();
 
 // Release every handle owned by this isolate.
 await SharedSqlite.closeAll();
@@ -517,8 +524,9 @@ device and protects it with the Android Keystore or the iOS Keychain.
 Know the limits:
 
 - **The key never leaves the device.** A database restored from a backup on
-  another phone can't be decrypted, and reading it throws. Don't encrypt data
-  that exists nowhere else unless losing it with the phone is acceptable.
+  another phone can't be decrypted, and reading it throws an
+  `UnreadableValueException`. Don't encrypt data that exists nowhere else unless
+  losing it with the phone is acceptable.
 - **Keys stay readable**: the primary key and foreign keys of an encrypted table
   are not encrypted. Unique and indexed fields and those with a `defaultValue`
   can't be, so mark them with `@Encrypted(false)`.
@@ -775,8 +783,8 @@ The oldest supported is 3.18 (Android API 26), so check
 | Already open with a different configuration | Every place that opens this name must use the same settings. Regenerate so the Dart, Kotlin and Swift files match. |
 | Database is locked or busy | Keep transactions short, and don't open the same file with another SQLite library. |
 | Opening fails on web | `web/sqlite3.wasm` is missing or doesn't match the resolved `sqlite3` version. |
-| An encrypted value cannot be decrypted | The database comes from another device or its key is gone. Delete those rows and load them again. |
-| Encryption cannot be turned on or off | It is fixed when a column is created. Undo the change, or use a new field or table name. |
+| `UnreadableValueException`: an encrypted value cannot be decrypted | The database comes from another device or its key is gone. Delete those rows and load them again. |
+| Encryption cannot be turned on or off | It is fixed when a column is created. Undo the change, or use a new field or table name. Run `db.vacuum()` after moving the data, so that no old text stays in the file. |
 | A migration fails | Everything was rolled back. Fix the step and test by installing the new build over the old one. |
 
 ## License
