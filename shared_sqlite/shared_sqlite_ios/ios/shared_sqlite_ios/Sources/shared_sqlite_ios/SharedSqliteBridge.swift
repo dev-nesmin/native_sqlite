@@ -132,9 +132,11 @@ public final class SharedSqliteBridge: NSObject {
         }
     }
 
-    @objc public func batch(id: Int64, name: String, operations: Data) {
-        run(id, name, waits: true) {
-            try Self.manager.batch(name: name, operations: Self.batchOperations(operations))
+    @objc public func batch(id: Int64, name: String, operations: Data,
+                            transactionId: String?) {
+        run(id, name, waits: transactionId == nil) {
+            try Self.manager.batch(name: name, operations: Self.batchOperations(operations),
+                                   transactionId: transactionId)
                 .map { value -> Any in
                     if let query = value as? [String: Any] { return Self.queryReply(query) }
                     return value
@@ -185,6 +187,12 @@ public final class SharedSqliteBridge: NSObject {
                 name: name, data: bytes, directory: directory,
                 iosAppGroup: iosAppGroup, overwrite: overwrite
             )
+        }
+    }
+
+    @objc public func exportDatabase(id: Int64, name: String) {
+        run(id, name, waits: true) {
+            FlutterStandardTypedData(bytes: try Self.manager.exportDatabase(name: name))
         }
     }
 
@@ -239,6 +247,10 @@ public final class SharedSqliteBridge: NSObject {
     }
 
     private static func errorReply(_ error: NSError, sql: String?) -> [Any] {
+        if error.domain == "SharedSqlite", error.code == SharedSqliteCipher.unreadableValue {
+            // Dart's `UnreadableValueException.nativeCode`.
+            return [false, error.localizedDescription, error.code, NSNull(), NSNull()]
+        }
         guard error.domain == "SharedSqlite", error.code > 0 else {
             return [false, error.localizedDescription, NSNull(), NSNull(), NSNull()]
         }

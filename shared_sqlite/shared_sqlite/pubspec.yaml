@@ -1,6 +1,6 @@
 name: shared_sqlite
 description: "One local SQLite database for Flutter and native code. Write from Kotlin or Swift in the background and Flutter sees it, with typed code generation."
-version: 0.3.0
+version: 0.4.0
 homepage: https://nesmin.dev
 repository: https://github.com/dev-nesmin/shared_sqlite/tree/main/shared_sqlite/shared_sqlite
 issue_tracker: https://github.com/dev-nesmin/shared_sqlite/issues
@@ -12,6 +12,14 @@ topics:
 screenshots:
   - description: The shared_sqlite logo.
     path: doc/logo.png
+  - description: The database inspector in Flutter DevTools shows a table.
+    path: doc/inspector-table.png
+  - description: The SQL console of the inspector runs a query.
+    path: doc/inspector-sql.png
+  - description: The inspector shows the columns and indexes of a table.
+    path: doc/inspector-schema.png
+  - description: The inspector edits a row.
+    path: doc/inspector-edit.png
 resolution: workspace
 
 environment:
@@ -30,6 +38,9 @@ flutter:
       linux:
         dartPluginClass: SharedSqliteDesktop
         fileName: src/desktop/shared_sqlite_desktop.dart
+      macos:
+        dartPluginClass: SharedSqliteDesktop
+        fileName: src/desktop/shared_sqlite_desktop.dart
       windows:
         dartPluginClass: SharedSqliteDesktop
         fileName: src/desktop/shared_sqlite_desktop.dart
@@ -37,11 +48,11 @@ flutter:
 dependencies:
   flutter:
     sdk: flutter
-  shared_sqlite_platform_interface: ^0.3.0
-  shared_sqlite_annotations: ^0.3.0
-  shared_sqlite_android: ^0.3.0
-  shared_sqlite_ios: ^0.3.0
-  shared_sqlite_web: ^0.3.0
+  shared_sqlite_platform_interface: ^0.4.0
+  shared_sqlite_annotations: ^0.4.0
+  shared_sqlite_android: ^0.4.0
+  shared_sqlite_ios: ^0.4.0
+  shared_sqlite_web: ^0.4.0
   sqlite3: ^3.9.2
 
 dev_dependencies:

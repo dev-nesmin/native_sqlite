@@ -1,3 +1,10 @@
+## 0.4.0
+
+- Report encrypted values that can't be decrypted as `UnreadableValueException` in Dart.
+- Add `SharedSqliteManager.exportDatabase`, and run a batch in an open transaction.
+- `executeInsert` returns 0 instead of an old row ID when `INSERT OR IGNORE` skipped the row.
+- Insert and query with arguments faster.
+
 ## 0.3.0
 
 - Add `SharedSqliteCipher`, which encrypts field values with a key kept in the Keychain.

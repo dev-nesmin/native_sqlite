@@ -85,6 +85,11 @@ class CommentQueryBuilder {
     return this;
   }
 
+  /// Filter where id is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  CommentQueryBuilder idIn(Iterable<int> values) => _addIn('"id"', values);
+
   /// Filter where id is null.
   CommentQueryBuilder idIsNull() {
     _whereConditions.add('"id" IS NULL');
@@ -130,6 +135,12 @@ class CommentQueryBuilder {
     return this;
   }
 
+  /// Filter where parentId is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  CommentQueryBuilder parentIdIn(Iterable<int> values) =>
+      _addIn('"parent_id"', values);
+
   /// Filter where parentId is null.
   CommentQueryBuilder parentIdIsNull() {
     _whereConditions.add('"parent_id" IS NULL');
@@ -167,6 +178,61 @@ class CommentQueryBuilder {
   CommentQueryBuilder bodyEndsWith(String value) {
     _whereConditions.add('"body" LIKE ? ESCAPE \'\\\'');
     _whereArgs.add('%${_escapeLike(value)}');
+    return this;
+  }
+
+  /// Filter where body is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  CommentQueryBuilder bodyIn(Iterable<String> values) =>
+      _addIn('"body"', values);
+
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.idEqualTo(first),
+  ///   (q) => q.idEqualTo(second),
+  /// ]);
+  /// ```
+  CommentQueryBuilder anyOf(
+    List<void Function(CommentQueryBuilder q)> alternatives,
+  ) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = CommentQueryBuilder(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  CommentQueryBuilder _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '$column IN (${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
     return this;
   }
 
@@ -478,6 +544,20 @@ class CommentRepository {
       {'parent_id': entity.parentId, 'body': entity.body},
       where: '"id" = ?',
       whereArgs: [entity.id],
+    );
+  }
+
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [CommentSchema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.
+  Future<int> updatePartial(int id, Map<String, Object?> updates) async {
+    return database.update(
+      'comments',
+      updates,
+      where: '"id" = ?',
+      whereArgs: [id],
     );
   }
 

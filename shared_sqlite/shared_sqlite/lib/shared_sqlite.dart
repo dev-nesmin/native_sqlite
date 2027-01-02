@@ -4,7 +4,12 @@ library;
 
 export 'package:shared_sqlite_annotations/shared_sqlite_annotations.dart';
 export 'package:shared_sqlite_platform_interface/shared_sqlite_platform_interface.dart'
-    show DatabaseConfig, SharedSqliteException, QueryResult, TypedRow;
+    show
+        DatabaseConfig,
+        SharedSqliteException,
+        QueryResult,
+        TypedRow,
+        UnreadableValueException;
 
 export 'src/auto_migration.dart';
 export 'src/codec.dart';

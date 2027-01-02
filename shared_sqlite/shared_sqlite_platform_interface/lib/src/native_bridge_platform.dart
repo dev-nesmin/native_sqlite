@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'models/database_config.dart';
 import 'models/shared_sqlite_exception.dart';
+import 'models/unreadable_value_exception.dart';
 import 'models/query_result.dart';
 import 'shared_sqlite_platform_interface.dart';
 
@@ -148,9 +149,15 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
     required bool commit,
   });
 
-  /// Runs the encoded [operations] in one transaction.
+  /// Runs the encoded [operations] in the transaction [transactionId], or in
+  /// one of their own.
   @protected
-  void sendBatch(int id, String name, Uint8List operations);
+  void sendBatch(
+    int id,
+    String name,
+    Uint8List operations,
+    String? transactionId,
+  );
 
   /// Answers with the encrypted form of each of the encoded [values].
   @protected
@@ -188,6 +195,10 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
     String? iosAppGroup, {
     required bool overwrite,
   });
+
+  /// Answers with the bytes of the open database [name].
+  @protected
+  void sendExportDatabase(int id, String name);
 
   /// Deletes the database [name].
   @protected
@@ -287,6 +298,22 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
   );
 
   @override
+  Future<int> transactionExecuteInsert(
+    String databaseName,
+    String transactionId,
+    String sql,
+    List<Object?>? arguments,
+  ) => _call(
+    (id) => sendExecuteInsert(
+      id,
+      databaseName,
+      sql,
+      _encodeArgs(arguments),
+      transactionId,
+    ),
+  );
+
+  @override
   Future<QueryResult> transactionQuery(
     String databaseName,
     String transactionId,
@@ -327,9 +354,22 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
   Future<List<Object?>> executeBatch(
     String databaseName,
     List<Map<String, Object?>> operations,
+  ) => _batch(databaseName, operations, null);
+
+  @override
+  Future<List<Object?>> transactionBatch(
+    String databaseName,
+    String transactionId,
+    List<Map<String, Object?>> operations,
+  ) => _batch(databaseName, operations, transactionId);
+
+  Future<List<Object?>> _batch(
+    String name,
+    List<Map<String, Object?>> operations,
+    String? transactionId,
   ) async {
     final results = await _call<List<Object?>>(
-      (id) => sendBatch(id, databaseName, _encode(operations)),
+      (id) => sendBatch(id, name, _encode(operations), transactionId),
     );
     return [
       for (final result in results)
@@ -388,6 +428,10 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
       overwrite: overwrite,
     ),
   );
+
+  @override
+  Future<Uint8List> exportDatabase(String databaseName) =>
+      _call((id) => sendExportDatabase(id, databaseName));
 
   @override
   Future<void> deleteDatabase(
@@ -473,6 +517,11 @@ abstract class NativeBridgePlatform extends SharedSqlitePlatform {
         reply;
     if (code == null) {
       return PlatformException(code: 'SHARED_SQLITE_ERROR', message: message);
+    }
+    if (code == UnreadableValueException.nativeCode) {
+      return UnreadableValueException(
+        message ?? 'An encrypted value cannot be decrypted.',
+      );
     }
     return SharedSqliteException(
       resultCode: code,

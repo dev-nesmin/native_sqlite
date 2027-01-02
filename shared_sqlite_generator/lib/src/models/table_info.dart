@@ -30,7 +30,7 @@ class TableInfo {
   final List<IndexInfo> indexes;
 
   /// The default database name for this table.
-  /// Comes from @DbTable annotation, build.yaml config, or defaults to 'default_app'.
+  /// Comes from @DbTable annotation, or defaults to 'default_app'.
   final String databaseName;
 
   /// Gets the primary key column, if any.

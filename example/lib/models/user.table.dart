@@ -109,6 +109,11 @@ class UserQueryBuilder {
     return this;
   }
 
+  /// Filter where id is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder idIn(Iterable<int> values) => _addIn('"id"', values);
+
   /// Filter where id is null.
   UserQueryBuilder idIsNull() {
     _whereConditions.add('"id" IS NULL');
@@ -149,6 +154,11 @@ class UserQueryBuilder {
     return this;
   }
 
+  /// Filter where name is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder nameIn(Iterable<String> values) => _addIn('"name"', values);
+
   /// Filter where email equals [value].
   UserQueryBuilder emailEqualTo(String value) {
     _whereConditions.add('"email" = ?');
@@ -176,6 +186,12 @@ class UserQueryBuilder {
     _whereArgs.add('%${_escapeLike(value)}');
     return this;
   }
+
+  /// Filter where email is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder emailIn(Iterable<String> values) =>
+      _addIn('"email"', values);
 
   /// Filter where phoneNumber equals [value].
   UserQueryBuilder phoneNumberEqualTo(String? value) {
@@ -208,6 +224,12 @@ class UserQueryBuilder {
     _whereArgs.add('%${_escapeLike(value)}');
     return this;
   }
+
+  /// Filter where phoneNumber is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder phoneNumberIn(Iterable<String> values) =>
+      _addIn('"phone_number"', values);
 
   /// Filter where phoneNumber is null.
   UserQueryBuilder phoneNumberIsNull() {
@@ -253,6 +275,12 @@ class UserQueryBuilder {
     return this;
   }
 
+  /// Filter where address is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder addressIn(Iterable<String> values) =>
+      _addIn('"address"', values);
+
   /// Filter where address is null.
   UserQueryBuilder addressIsNull() {
     _whereConditions.add('"address" IS NULL');
@@ -293,6 +321,11 @@ class UserQueryBuilder {
     _whereArgs.add(max);
     return this;
   }
+
+  /// Filter where age is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder ageIn(Iterable<int> values) => _addIn('"age"', values);
 
   /// Filter where isActive is true.
   UserQueryBuilder isActiveIsTrue() {
@@ -337,6 +370,14 @@ class UserQueryBuilder {
     return this;
   }
 
+  /// Filter where createdAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder createdAtIn(Iterable<DateTime> values) => _addIn(
+    '"created_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
   /// Filter where updatedAt equals [value].
   UserQueryBuilder updatedAtEqualTo(DateTime? value) {
     if (value == null) {
@@ -370,6 +411,14 @@ class UserQueryBuilder {
     return this;
   }
 
+  /// Filter where updatedAt is one of [values]. Nothing matches an empty list.
+  ///
+  /// Android 11 and older allow 999 values in one query.
+  UserQueryBuilder updatedAtIn(Iterable<DateTime> values) => _addIn(
+    '"updated_at"',
+    values.map((value) => value.millisecondsSinceEpoch),
+  );
+
   /// Filter where updatedAt is null.
   UserQueryBuilder updatedAtIsNull() {
     _whereConditions.add('"updated_at" IS NULL');
@@ -379,6 +428,53 @@ class UserQueryBuilder {
   /// Filter where updatedAt is not null.
   UserQueryBuilder updatedAtIsNotNull() {
     _whereConditions.add('"updated_at" IS NOT NULL');
+    return this;
+  }
+
+  /// Filter where at least one of [alternatives] matches.
+  ///
+  /// All filters inside one alternative have to match. Filters outside of
+  /// [anyOf] still apply. Nothing matches an empty list.
+  ///
+  /// ```dart
+  /// query.anyOf([
+  ///   (q) => q.idEqualTo(first),
+  ///   (q) => q.idEqualTo(second),
+  /// ]);
+  /// ```
+  UserQueryBuilder anyOf(List<void Function(UserQueryBuilder q)> alternatives) {
+    final conditions = <String>[];
+    final arguments = <Object?>[];
+    for (final addFilters in alternatives) {
+      final query = UserQueryBuilder(_database);
+      addFilters(query);
+      if (query._orderBy.isNotEmpty ||
+          query._limit != null ||
+          query._offset != null) {
+        throw ArgumentError('Sort and limit the query, not an alternative.');
+      }
+      conditions.add(
+        query._whereConditions.isEmpty
+            ? '1'
+            : '(${query._whereConditions.join(' AND ')})',
+      );
+      arguments.addAll(query._whereArgs);
+    }
+    _whereConditions.add(
+      conditions.isEmpty ? '0' : '(${conditions.join(' OR ')})',
+    );
+    _whereArgs.addAll(arguments);
+    return this;
+  }
+
+  UserQueryBuilder _addIn(String column, Iterable<Object> values) {
+    final arguments = values.toList();
+    _whereConditions.add(
+      arguments.isEmpty
+          ? '0'
+          : '$column IN (${List.filled(arguments.length, '?').join(', ')})',
+    );
+    _whereArgs.addAll(arguments);
     return this;
   }
 
@@ -947,6 +1043,20 @@ class UserRepository {
       },
       where: '"id" = ?',
       whereArgs: [entity.id],
+    );
+  }
+
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [UserSchema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.
+  Future<int> updatePartial(int id, Map<String, Object?> updates) async {
+    return database.update(
+      'users',
+      updates,
+      where: '"id" = ?',
+      whereArgs: [id],
     );
   }
 

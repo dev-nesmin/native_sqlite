@@ -1,3 +1,16 @@
+## 0.4.0
+
+- **Breaking:** reading an encrypted value that can't be decrypted throws an `UnreadableValueException` instead of a `PlatformException`, so you can tell it from temporary failures.
+- Add `SharedSqliteDatabase.vacuum()`, which shrinks the file and removes the remains of deleted and overwritten rows.
+- Support macOS.
+- Add `queryTable`, which builds a SELECT from its parts, and `queryPages`, which reads a large result in pages.
+- Add `conflictAlgorithm` to `update` and `insertAll`, and to every insert and update in transactions and batches.
+- Add `batch` and `executeInsert` to transactions, and `executeInsert`, `queryTable` and `length` to batches. `insertAll` in a transaction is now one native call.
+- Add `exportBytes` and `SharedSqlite.importDatabase` for backups.
+- **Breaking:** an insert that `ConflictAlgorithm.ignore` skipped returns 0. It threw an error on Android and returned an old row ID elsewhere.
+- Fix `isUniqueViolation` being false for a duplicate primary key except on Android, and add `isBusy`.
+- The README compares the speed with a method channel and shows the inspector.
+
 ## 0.3.0
 
 - Encrypted tables and fields on Android and iOS, with `@DbTable(encrypted: true)` and `@Encrypted()`. Encryption can't be turned on or off for an existing table or field. See the README for the limits.

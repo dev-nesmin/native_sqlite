@@ -296,6 +296,60 @@ class NativeKotlinGenerator {
     buffer.writeln('    }');
     buffer.writeln();
 
+    // Upsert method
+    final pkName = _kotlinIdentifier(primaryKey.dartName);
+    final pkConstant =
+        '${model.className}Schema.${_toScreamingSnakeCase(primaryKey.dartName)}';
+    final isPkNullable = _getKotlinType(NativeColumn.of(primaryKey))
+        .endsWith('?');
+    buffer.writeln('''
+    /**
+     * Insert an entity, or update the row that has its ID.
+     * A conflict with another unique column is still an error.
+     * @param entity The entity to store
+     * @return The ID
+     */
+    fun upsert(entity: ${model.className}): $pkKotlinType {''');
+    if (!isPkNullable) {
+      buffer.writeln('        val id = entity.$pkName');
+    } else if (primaryKey.useLocalUuid || primaryKey.autoIncrement) {
+      buffer.writeln(
+        '        val id = entity.$pkName ?: return insert(entity)',
+      );
+    } else {
+      buffer.writeln(
+        '        val id = requireNotNull(entity.$pkName) { "$pkName is null" }',
+      );
+    }
+    buffer.writeln(
+      '        return SharedSqliteManager.Instance.transaction(databaseName) {',
+    );
+    final isMissing = updateFields.isEmpty
+        ? 'findById(id) == null'
+        : 'update(entity) == 0';
+    if (primaryKey.autoIncrement && !isPkNullable) {
+      // insert() leaves such a key to SQLite.
+      buffer.writeln('            if ($isMissing) {');
+      buffer.writeln('                val values: Map<String, Any?> = mapOf(');
+      for (final field in updateFields) {
+        buffer.writeln(
+          '                    ${model.className}Schema.${_toScreamingSnakeCase(field.dartName)} to ${_storedKotlin(field)},',
+        );
+      }
+      buffer.writeln('                    $pkConstant to id');
+      buffer.writeln('                )');
+      buffer.writeln(
+        '                SharedSqliteManager.Instance.insert(databaseName, ${model.className}Schema.TABLE_NAME, values)',
+      );
+      buffer.writeln('            }');
+    } else {
+      buffer.writeln('            if ($isMissing) insert(entity)');
+    }
+    buffer.writeln('            id');
+    buffer.writeln('        }');
+    buffer.writeln('    }');
+    buffer.writeln();
+
     // UpdatePartial method
     buffer.writeln('    /**');
     buffer.writeln('     * Update specific fields of an entity.');

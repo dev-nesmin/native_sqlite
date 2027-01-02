@@ -1,3 +1,8 @@
+## 0.4.0
+
+- Support database export, batches in transactions and raw inserts in transactions.
+- `executeInsert` returns 0 when `INSERT OR IGNORE` skipped the row.
+
 ## 0.3.0
 
 - Encrypted fields are not supported on the web and throw an `UnsupportedError`.

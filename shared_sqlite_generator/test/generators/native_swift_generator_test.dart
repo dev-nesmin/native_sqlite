@@ -203,7 +203,7 @@ void main() {
       );
       expect(
         'manager.transaction(name: databaseName)'.allMatches(code),
-        hasLength(3),
+        hasLength(4),
         reason: 'every batch must own its transaction',
       );
       expect(code, isNot(contains('BEGIN TRANSACTION')));

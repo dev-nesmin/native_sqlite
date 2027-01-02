@@ -675,7 +675,7 @@ extension SharedSqliteBridge$$Methods on SharedSqliteBridge {
 
   static final _id_batch = SharedSqliteBridge._class.instanceMethodId(
     r'batch',
-    r'(JLjava/lang/String;[B)V',
+    r'(JLjava/lang/String;[BLjava/lang/String;)V',
   );
 
   static final _batch =
@@ -687,6 +687,7 @@ extension SharedSqliteBridge$$Methods on SharedSqliteBridge {
                 jni$_.VarArgs<
                   (
                     jni$_.Int64,
+                    jni$_.Pointer<jni$_.Void>,
                     jni$_.Pointer<jni$_.Void>,
                     jni$_.Pointer<jni$_.Void>,
                   )
@@ -701,20 +702,28 @@ extension SharedSqliteBridge$$Methods on SharedSqliteBridge {
               core$_.int,
               jni$_.Pointer<jni$_.Void>,
               jni$_.Pointer<jni$_.Void>,
+              jni$_.Pointer<jni$_.Void>,
             )
           >();
 
-  /// from: `public fun batch(id: kotlin.Long, name: kotlin.String, operations: kotlin.ByteArray): kotlin.Unit`
-  void batch(core$_.int id, jni$_.JString name, jni$_.JByteArray operations) {
+  /// from: `public fun batch(id: kotlin.Long, name: kotlin.String, operations: kotlin.ByteArray, transactionId: kotlin.String?): kotlin.Unit`
+  void batch(
+    core$_.int id,
+    jni$_.JString name,
+    jni$_.JByteArray operations,
+    jni$_.JString? transactionId,
+  ) {
     final _$$selfRef = reference;
     final _$name = name.reference;
     final _$operations = operations.reference;
+    final _$transactionId = transactionId?.reference ?? jni$_.jNullReference;
     _batch(
       _$$selfRef.nonNullPointer,
       _id_batch.pointer,
       id,
       _$name.pointer,
       _$operations.pointer,
+      _$transactionId.pointer,
     ).check();
   }
 
@@ -969,6 +978,42 @@ extension SharedSqliteBridge$$Methods on SharedSqliteBridge {
       _$bytes.pointer,
       _$directory.pointer,
       overwrite ? 1 : 0,
+    ).check();
+  }
+
+  static final _id_exportDatabase = SharedSqliteBridge._class.instanceMethodId(
+    r'exportDatabase',
+    r'(JLjava/lang/String;)V',
+  );
+
+  static final _exportDatabase =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Int64, jni$_.Pointer<jni$_.Void>)>,
+              )
+            >
+          >('globalEnv_CallVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              core$_.int,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `public fun exportDatabase(id: kotlin.Long, name: kotlin.String): kotlin.Unit`
+  void exportDatabase(core$_.int id, jni$_.JString name) {
+    final _$$selfRef = reference;
+    final _$name = name.reference;
+    _exportDatabase(
+      _$$selfRef.nonNullPointer,
+      _id_exportDatabase.pointer,
+      id,
+      _$name.pointer,
     ).check();
   }
 

@@ -70,7 +70,7 @@ void main() {
   test('the default directory is specific to the executable', () {
     expect(SharedSqliteDesktop.executableName(r'C:\apps\My App.exe'), 'My App');
     expect(SharedSqliteDesktop.executableName('/opt/my_app/my_app'), 'my_app');
-    if (Platform.isWindows || Platform.isLinux) {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       expect(
         SharedSqliteDesktop.defaultDirectory.path,
         endsWith(

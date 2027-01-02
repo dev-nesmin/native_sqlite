@@ -173,21 +173,36 @@ final class HttpSync {
 
   /// Stops syncing and deletes the stored tokens. Changes are still recorded
   /// and sent after the next [start].
-  Future<void> stop() async {
+  Future<void> stop() {
     _stopListening();
-    if (identical(_active[_database.name], this)) {
-      _active.remove(_database.name);
-    }
-    await _backend.stop(_database.name);
+    return stopDatabase(_database);
+  }
+
+  /// Like [stop], for a [database] that this run of the app didn't [start]
+  /// syncing, as Android and iOS go on with the sync of an earlier run.
+  static Future<void> stopDatabase(SharedSqliteDatabase database) async {
+    _active.remove(database.name)?._stopListening();
+    await _backend.stop(database.name);
   }
 
   /// Stops syncing and forgets everything about it, including unsent changes.
   /// The rows of your tables stay.
   ///
   /// Use it when a user signs out, together with clearing the tables.
-  Future<void> reset() async {
-    await stop();
-    await _database.transaction((txn) async {
+  Future<void> reset() {
+    _stopListening();
+    return resetDatabase(_database);
+  }
+
+  /// Like [reset], for a [database] that this run of the app didn't [start]
+  /// syncing.
+  ///
+  /// An earlier run may have: Android and iOS go on syncing by themselves, and
+  /// the tokens and unsent changes stay stored. Does nothing if [database] was
+  /// never synced.
+  static Future<void> resetDatabase(SharedSqliteDatabase database) async {
+    await stopDatabase(database);
+    await database.transaction((txn) async {
       await dropTriggers(txn);
       await txn.execute('DROP TABLE IF EXISTS $rowsTable');
       await txn.execute('DROP TABLE IF EXISTS $metaTable');

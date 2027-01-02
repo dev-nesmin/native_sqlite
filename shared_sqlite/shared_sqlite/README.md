@@ -28,7 +28,7 @@ passing. Read and write from either side.
 
 ## Platform support
 
-| | Android | iOS | Web | Windows / Linux |
+| | Android | iOS | Web | macOS / Windows / Linux |
 |---|---|---|---|---|
 | Minimum version | API 26 | 13.0 | WebAssembly browser | – |
 | SQLite engine | System | System | `sqlite3.wasm` | `package:sqlite3` |
@@ -38,16 +38,15 @@ passing. Read and write from either side.
 | [Encrypted fields](#encrypted-tables-and-fields) | ✅ | ✅ | – | – |
 
 Requires Flutter 3.50.4 / Dart 3.14.4 or newer. Android builds need Java 17.
-macOS is not supported.
 
 ## Installation
 
 ```yaml
 dependencies:
-  shared_sqlite: ^0.3.0
+  shared_sqlite: ^0.4.0
 
 dev_dependencies:
-  shared_sqlite_generator: ^0.3.0
+  shared_sqlite_generator: ^0.4.0
   build_runner: ^2.17.2
 ```
 
@@ -64,7 +63,7 @@ SQL. Web apps need one more step, see [Web](#web).
 
 ### Keep phone apps small
 
-Windows, Linux and tests use [`sqlite3`](https://pub.dev/packages/sqlite3),
+macOS, Windows, Linux and tests use [`sqlite3`](https://pub.dev/packages/sqlite3),
 which adds its own copy of SQLite to every build, including Android and iOS.
 This plugin doesn't use that copy on phones. To leave it out, add this to your
 app's `pubspec.yaml`, or to the root one in a pub workspace:
@@ -270,6 +269,50 @@ final deleted = await db.delete(
 
 `query` returns a `QueryResult` with `columns`, `rows` and `toMapList()`.
 
+`queryTable` builds a SELECT for you:
+
+```dart
+final result = await db.queryTable(
+  'users',
+  columns: ['id', 'name'],
+  where: 'name LIKE ?',
+  whereArgs: ['A%'],
+  orderBy: 'name',
+  limit: 20,
+);
+```
+
+To insert a row that may already exist, use `upsert`, or choose what happens on
+a conflict. `update`, `insertAll`, transactions and batches take the same
+argument:
+
+```dart
+final id = await db.insert(
+  'users',
+  {'name': 'Alice', 'email': 'alice@example.com'},
+  conflictAlgorithm: ConflictAlgorithm.ignore,
+);
+if (id == 0) print('This email exists already.');
+```
+
+### Large results
+
+A query returns all of its rows at once. Read a large result in pages instead:
+
+```dart
+await for (final page in db.queryPages(
+  'SELECT * FROM events ORDER BY id',
+  pageSize: 1000,
+)) {
+  for (final event in page.toMapList()) {
+    print(event);
+  }
+}
+```
+
+Order by a unique column. Call `queryPages` on a transaction if rows may be added
+or deleted meanwhile.
+
 ### Transactions
 
 ```dart
@@ -318,6 +361,15 @@ final results = await batch.commit();
 
 The batch is one native call and one transaction. Each result matches
 its operation (`int` for writes, `QueryResult` for queries).
+
+In a transaction, create the batch with `txn.batch()`. To insert many rows into
+one table, `insertAll` is shorter:
+
+```dart
+final ids = await db.insertAll('events', [
+  for (var i = 0; i < 10000; i++) {'value': i},
+]);
+```
 
 With generated code, use `insertBatch`, `updateBatch` and `deleteBatch` of the
 repository. They also write everything or nothing.
@@ -373,6 +425,10 @@ try {
 }
 ```
 
+Reading an encrypted value that this device can't decrypt throws an
+`UnreadableValueException`. Trying again doesn't help, so delete the row and load
+it again. Catch only this type for that: other failures can be temporary.
+
 Mistakes in calling code throw Dart errors instead: `ArgumentError` or
 `RangeError` for invalid names, versions or locations, and `StateError` for
 closed handles, nested transactions or conflicting configurations.
@@ -404,9 +460,27 @@ final bundled = await SharedSqlite.openFromAsset(
   'assets/catalog.db',
 );
 
+// Shrink the file and remove the remains of deleted and overwritten rows.
+await db.vacuum();
+
 // Release every handle owned by this isolate.
 await SharedSqlite.closeAll();
 ```
+
+### Backup and restore
+
+`exportBytes` returns a consistent copy of the whole database, also while
+Kotlin or Swift code uses it. `importDatabase` writes it back:
+
+```dart
+final Uint8List backup = await db.exportBytes();
+
+await db.close();
+await SharedSqlite.importDatabase('my_app', backup, overwrite: true);
+```
+
+The copy is in memory as a whole. Encrypted fields stay encrypted in it, and
+only the device that encrypted them can read them.
 
 ## Migrations
 
@@ -517,8 +591,9 @@ device and protects it with the Android Keystore or the iOS Keychain.
 Know the limits:
 
 - **The key never leaves the device.** A database restored from a backup on
-  another phone can't be decrypted, and reading it throws. Don't encrypt data
-  that exists nowhere else unless losing it with the phone is acceptable.
+  another phone can't be decrypted, and reading it throws an
+  `UnreadableValueException`. Don't encrypt data that exists nowhere else unless
+  losing it with the phone is acceptable.
 - **Keys stay readable**: the primary key and foreign keys of an encrypted table
   are not encrypted. Unique and indexed fields and those with a `defaultValue`
   can't be, so mark them with `@Encrypted(false)`.
@@ -529,7 +604,7 @@ Know the limits:
   and `db.watch()`, use `encryptRow` and `decryptRows` with
   `PatientSchema.encryptedColumns`. In Kotlin and Swift, use
   `SharedSqliteManager`'s `cipher`.
-- **Web, Windows and Linux are not supported.** Writing or reading an encrypted
+- **Web, macOS, Windows and Linux are not supported.** Writing or reading an encrypted
   value there throws an `UnsupportedError`; nothing is stored unencrypted.
 - **Reading takes longer**, roughly 0.1 ms per value on older Android phones,
   outside the UI thread. Encrypt what needs it rather than everything.
@@ -607,6 +682,44 @@ DispatchQueue.global(qos: .utility).async {
   `DatabaseManager.init` in Dart and `DatabaseManager.shared.initialize` in
   Swift, or set `DatabaseConfig.iosAppGroup`.
 
+### Shared database or method channel?
+
+Without a shared database, native code sends its data to Flutter through a method
+channel, or Flutter asks native code for it. Both sides must then be running, and
+you write the messages, the conversion and the updates yourself. With a shared
+database:
+
+- **Kotlin and Swift need no Flutter engine.** A background task reads and writes
+  while the app is closed, and Flutter finds the rows when it starts.
+- **Both sides use the same typed models**, generated from one Dart class.
+- **Changes arrive by themselves.** `watch()` emits after a native write.
+
+Measured in profile mode with a table of 10,000 rows and five columns, as the
+median of five runs:
+
+| | Galaxy A52, Android 14 | iPhone 11, iOS 27.0.1 |
+|---|---|---|
+| Flutter reads 10,000 rows | **120 ms** | 44 ms |
+| … through a method channel | 314 ms | 46 ms |
+| Flutter reads 1,000 rows, one call each | 2,013 ms | 156 ms |
+| … through a method channel | **953 ms** | **124 ms** |
+| Kotlin or Swift reads 1,000 rows, one call each | 343 ms | 23 ms |
+| Kotlin or Swift reads 10,000 rows as models | 99 ms | 63 ms |
+| A row inserted by Kotlin or Swift reaches `watch()` in Flutter | 3.8 ms | 0.4 ms |
+| Flutter inserts 10,000 rows with `insertAll` | 1,356 ms | 266 ms |
+| Flutter inserts 1,000 models with 5 encrypted fields | 577 ms | 61 ms |
+
+- **Read many rows with one call.** A single call costs 1 to 2 ms on the Android
+  phone and about 0.2 ms on the iPhone, whatever it returns. For tiny, separate
+  calls a method channel is faster.
+- **Work on the data where you need it.** Native code that reads the database
+  itself avoids the crossing altogether.
+
+[`sqflite`](https://pub.dev/packages/sqflite) 2.4.8 with the same SQLite settings
+read the 10,000 rows in 111 ms and 28 ms, and inserted 10,000 rows in a batch in
+1,123 ms and 118 ms. If only Flutter uses your database, speed is no reason to
+change. This package is for sharing the data with native code.
+
 ## Background isolates
 
 Capture the root token before spawning the isolate, then initialize Flutter's
@@ -646,12 +759,14 @@ until the page is reloaded, which returns to the last saved data.
 **Use one tab per database.** Each tab keeps its own copy in memory, so two
 tabs writing to the same database can overwrite each other's changes.
 
-## Windows and Linux
+## macOS, Windows and Linux
 
 Databases are stored in a folder named after your app's executable:
 `%APPDATA%\<executable>\shared_sqlite` on Windows, and
 `<executable>/shared_sqlite` under `$XDG_DATA_HOME` (or `$HOME/.local/share`)
-on Linux. Renaming the executable therefore changes the folder.
+on Linux. On macOS it is `Library/Application Support/<executable>/shared_sqlite`
+in the app's container, or in the home folder without the app sandbox. Renaming
+the executable therefore changes the folder.
 
 SQLite is included in your app; users don't have to install it. The first build
 downloads it from the `sqlite3` package's GitHub releases and verifies its
@@ -702,6 +817,8 @@ Pass `directory:` to keep database files at a chosen test path.
 
 ## Database Inspector
 
+![The inspector shows the rows of a table](https://raw.githubusercontent.com/dev-nesmin/shared_sqlite/main/shared_sqlite/shared_sqlite/doc/inspector-table.png)
+
 The Inspector is a Flutter DevTools extension bundled with this package. It is
 automatically initialised on the root isolate when you call
 `SharedSqlite.open(...)` in a debug build. The console prints only
@@ -733,6 +850,18 @@ JSON, execute SQL, and edit/delete rows. Rowid tables use their hidden rowid;
 `WITHOUT ROWID` tables use the full primary-key tuple. SQL writes are opt-in,
 destructive statements require confirmation, and query results are capped at
 1,000 rows with a visible truncation indicator.
+
+Run your own SQL:
+
+![The SQL console shows the result of a query](https://raw.githubusercontent.com/dev-nesmin/shared_sqlite/main/shared_sqlite/shared_sqlite/doc/inspector-sql.png)
+
+Look up the columns and indexes of a table:
+
+![The columns and indexes of a table](https://raw.githubusercontent.com/dev-nesmin/shared_sqlite/main/shared_sqlite/shared_sqlite/doc/inspector-schema.png)
+
+Edit a row:
+
+![A dialog for changing the values of a row](https://raw.githubusercontent.com/dev-nesmin/shared_sqlite/main/shared_sqlite/shared_sqlite/doc/inspector-edit.png)
 
 The Inspector is only active in **debug mode** (`kDebugMode`). No extensions
 are registered in profile or release builds. Data travels only over the local
@@ -775,10 +904,13 @@ The oldest supported is 3.18 (Android API 26), so check
 | Already open with a different configuration | Every place that opens this name must use the same settings. Regenerate so the Dart, Kotlin and Swift files match. |
 | Database is locked or busy | Keep transactions short, and don't open the same file with another SQLite library. |
 | Opening fails on web | `web/sqlite3.wasm` is missing or doesn't match the resolved `sqlite3` version. |
-| An encrypted value cannot be decrypted | The database comes from another device or its key is gone. Delete those rows and load them again. |
-| Encryption cannot be turned on or off | It is fixed when a column is created. Undo the change, or use a new field or table name. |
+| `UnreadableValueException`: an encrypted value cannot be decrypted | The database comes from another device or its key is gone. Delete those rows and load them again. |
+| Encryption cannot be turned on or off | It is fixed when a column is created. Undo the change, or use a new field or table name. Run `db.vacuum()` after moving the data, so that no old text stays in the file. |
 | A migration fails | Everything was rolled back. Fix the step and test by installing the new build over the old one. |
 
 ## License
 
 [BSD 3-Clause](https://github.com/dev-nesmin/shared_sqlite/blob/main/LICENSE).
+
+Made by [NESMIN SOFTWARE LIMITED](https://nesmin.dev), registered in England and
+Wales (company number 14493897). Contact: <nesrullah@nesmin.dev>

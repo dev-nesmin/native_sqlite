@@ -13,8 +13,8 @@ The `build_runner` code generator for the `shared_sqlite` plugin. Processes `@Db
 
 ```yaml
 dev_dependencies:
-  shared_sqlite_generator: ^0.3.0
-  build_runner: ^2.4.0
+  shared_sqlite_generator: ^0.4.0
+  build_runner: ^2.17.2
 ```
 
 ---
@@ -25,10 +25,10 @@ dev_dependencies:
 
 ```bash
 # One-time build
-flutter pub run build_runner build
+dart run build_runner build
 
 # Watch mode (re-runs on file save)
-flutter pub run build_runner watch
+dart run build_runner watch
 ```
 
 ### Native Kotlin/Swift generation
@@ -115,6 +115,7 @@ class UserRepository {
   Future<User?> findById(int id);         // Returns null if not found
   Future<List<User>> findAll();
   Future<int> update(User entity);        // Returns rows affected
+  Future<int> updatePartial(int id, Map<String, Object?> updates); // Column → stored value
   Future<int> delete(int id);             // Returns rows deleted
   Future<int> deleteAll();                // Returns rows deleted
 
@@ -147,6 +148,10 @@ class UserQueryBuilder {
   UserQueryBuilder isActiveIsTrue();
   UserQueryBuilder createdAtAfter(DateTime value);
   UserQueryBuilder createdAtBetween(DateTime from, DateTime to);
+  UserQueryBuilder nameIn(Iterable<String> values);
+
+  // At least one has to match: .anyOf([(q) => q.nameIn(names), (q) => q.isActiveIsTrue()])
+  UserQueryBuilder anyOf(List<void Function(UserQueryBuilder q)> alternatives);
 
   // Sorting
   UserQueryBuilder sortByIdAsc();

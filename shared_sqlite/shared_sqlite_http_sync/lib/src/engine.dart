@@ -29,7 +29,7 @@ final class SyncStopped implements Exception {
 }
 
 /// Runs a plan over HTTP. Used where there is no native engine: on the web, on
-/// Windows and Linux, and in host tests.
+/// macOS, Windows and Linux, and in host tests.
 ///
 /// `HttpSyncEngine.kt` and `HttpSyncEngine.swift` follow the same steps; keep
 /// the three alike.

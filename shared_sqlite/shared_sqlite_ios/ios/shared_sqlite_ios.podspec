@@ -1,13 +1,13 @@
 Pod::Spec.new do |s|
   s.name             = 'shared_sqlite_ios'
-  s.version          = '0.3.0'
+  s.version          = '0.4.0'
   s.summary          = 'iOS implementation of shared_sqlite'
   s.description      = <<-DESC
   iOS implementation of shared_sqlite - A SQLite plugin accessible from both native and Flutter code.
                        DESC
   s.homepage         = 'https://nesmin.dev'
   s.license          = { :file => '../LICENSE' }
-  s.author           = { 'Nesmin' => 'dev@nesmin.dev' }
+  s.author           = { 'Nesmin' => 'nesrullah@nesmin.dev' }
   s.source           = { :path => '.' }
   s.source_files     = 'shared_sqlite_ios/Sources/shared_sqlite_ios/**/*.swift'
   s.dependency 'Flutter'

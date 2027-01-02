@@ -45,6 +45,7 @@ class RepositoryGenerator {
     if (table.hasPrimaryKey) {
       _generateUpdateMethod(buffer, table);
       buffer.writeln();
+      _generateUpdatePartialMethod(buffer, table);
     }
 
     // Delete method
@@ -349,6 +350,34 @@ class RepositoryGenerator {
     buffer.writeln('      whereArgs: [entity.${pk.dartName}],');
     buffer.writeln('    );');
     buffer.writeln('  }');
+  }
+
+  /// Generates the method that updates only some columns.
+  void _generateUpdatePartialMethod(StringBuffer buffer, TableInfo table) {
+    final pk = table.primaryKey!;
+    final keyType = TypeUtils.getBaseTypeName(pk.dartType);
+    final schema = table.schemaClassName;
+    final values = table.encryptedColumns.isEmpty
+        ? 'updates'
+        : 'await database.encryptRow(updates, $schema.encryptedColumns)';
+
+    buffer.writeln('''
+  /// Updates only the columns in [updates] of the row with this [id].
+  /// Returns the number of rows affected.
+  ///
+  /// The keys are column names, such as those in [$schema]. Pass the values as
+  /// they are stored, for example a date as `millisecondsSinceEpoch`.${table.encryptedColumns.isEmpty ? '' : '''
+
+  /// Encrypted columns are encrypted for you.'''}
+  Future<int> updatePartial($keyType id, Map<String, Object?> updates) async {
+    return database.update(
+      '${table.sqlName}',
+      $values,
+      where: '${quoteSqlIdentifier(pk.sqlName)} = ?',
+      whereArgs: [id],
+    );
+  }
+''');
   }
 
   /// Generates the delete method.

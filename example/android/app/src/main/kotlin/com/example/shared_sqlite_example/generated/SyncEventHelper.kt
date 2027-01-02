@@ -81,6 +81,20 @@ class SyncEventHelper(private val databaseName: String) {
     }
 
     /**
+     * Insert an entity, or update the row that has its ID.
+     * A conflict with another unique column is still an error.
+     * @param entity The entity to store
+     * @return The ID
+     */
+    fun upsert(entity: SyncEvent): Long {
+        val id = entity.id ?: return insert(entity)
+        return SharedSqliteManager.Instance.transaction(databaseName) {
+            if (update(entity) == 0) insert(entity)
+            id
+        }
+    }
+
+    /**
      * Update specific fields of an entity.
      * @param id The primary key value
      * @param updates Map of column names to new values

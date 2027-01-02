@@ -115,8 +115,16 @@ class _FakeBridge extends NativeBridgePlatform {
   }) => _record('endTransaction', id, [name, transactionId, commit]);
 
   @override
-  void sendBatch(int id, String name, Uint8List operations) =>
-      _record('batch', id, [name, operations]);
+  void sendBatch(
+    int id,
+    String name,
+    Uint8List operations,
+    String? transactionId,
+  ) => _record('batch', id, [name, operations, transactionId]);
+
+  @override
+  void sendExportDatabase(int id, String name) =>
+      _record('exportDatabase', id, [name]);
 
   @override
   void sendEncryptValues(int id, String name, Uint8List values) =>
@@ -279,6 +287,7 @@ void main() {
       [
         'app',
         [operation],
+        null,
       ],
       ['app', null, null],
       ['app', null, null],
